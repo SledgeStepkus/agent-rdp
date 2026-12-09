@@ -11,6 +11,17 @@ pub use automation::*;
 pub use request::*;
 pub use response::*;
 
+/// Environment variable with the shared secret of the IPC connection.
+///
+/// A daemon started with it set answers only request lines that carry the same value in a
+/// top-level `token` field (`{"type":"ping","token":"..."}`); any other line gets the error
+/// `unauthorized` and the connection is closed. The CLI and the SDK add the field when the
+/// variable is set in their environment. Without it the daemon accepts every request, as before.
+pub const IPC_TOKEN_ENV: &str = "AGENT_RDP_IPC_TOKEN";
+
+/// Name of the request field that carries the IPC token.
+pub const IPC_TOKEN_FIELD: &str = "token";
+
 #[cfg(test)]
 mod codegen {
     use super::*;

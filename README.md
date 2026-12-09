@@ -317,6 +317,7 @@ agent-rdp --json screenshot --base64
 | `AGENT_RDP_PASSWORD` | RDP password |
 | `AGENT_RDP_SESSION` | Session name (default: "default") |
 | `AGENT_RDP_STREAM_PORT` | WebSocket streaming port (0 = disabled) |
+| `AGENT_RDP_IPC_TOKEN` | Shared secret of the local IPC connection (see [IPC token](#ipc-token)) |
 
 ## Node.js API
 
@@ -441,6 +442,25 @@ negotiated in both directions.
 
 The server must allow audio capture redirection for the microphone. Windows 10/11 Pro allows it by
 default, and RD Session Hosts need the policy "Allow audio recording redirection".
+
+## IPC token
+
+The daemon listens on a local socket (TCP on 127.0.0.1 on Windows), and its requests carry no
+credential: any local process that finds it could take screenshots, type and click in the session.
+A daemon started with `AGENT_RDP_IPC_TOKEN` set requires that value on every request line, as a
+top-level field `token`:
+
+```json
+{"type":"screenshot","format":"png","token":"<the value of AGENT_RDP_IPC_TOKEN>"}
+```
+
+A line without it or with another value is answered with the error code `unauthorized`, and the
+connection is closed. The daemon compares in constant time and removes the variable from its own
+environment at start, so programs it starts do not inherit it. The CLI and the Node.js client add
+the field when the variable is set in their environment, and a daemon the CLI starts inherits it -
+so setting it once in the shell is enough. Use a long random value (e.g. 32 random bytes as hex).
+Without the variable everything works as before. The WebSocket viewer (`--stream-port`) is not
+covered: leave it off where other local users or programs must not reach the session.
 
 ## Architecture
 

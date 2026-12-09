@@ -324,6 +324,11 @@ pub enum ErrorCode {
     /// Automation command failed.
     #[error("command failed")]
     CommandFailed,
+
+    /// The request did not carry the daemon's IPC token (see `IPC_TOKEN_ENV`). The daemon
+    /// closes the connection after this answer.
+    #[error("unauthorized")]
+    Unauthorized,
 }
 
 #[cfg(test)]

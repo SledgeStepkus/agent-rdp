@@ -139,7 +139,9 @@ export class IpcClient {
         originalReject(error);
       };
 
-      const json = JSON.stringify(request) + '\n';
+      // A daemon started with AGENT_RDP_IPC_TOKEN answers only lines that carry it.
+      const token = process.env.AGENT_RDP_IPC_TOKEN;
+      const json = JSON.stringify(token ? { ...request, token } : request) + '\n';
       this.socket!.write(json);
     });
   }

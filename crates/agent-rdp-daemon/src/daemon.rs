@@ -9,6 +9,7 @@ use tracing::{error, info, warn};
 
 use crate::automation::{new_shared_state, SharedAutomationState};
 use crate::handlers;
+use crate::ipc_auth::IpcToken;
 use crate::ipc_server::IpcServer;
 use crate::rdp_session::RdpSession;
 use crate::ws_server::WsServerHandle;
@@ -53,11 +54,16 @@ pub struct Daemon {
 
     /// Clipboard change notification receiver (set up when RDP connects with WS streaming).
     clipboard_changed_rx: ClipboardChangedRx,
+
+    /// The secret every request line must carry (`AGENT_RDP_IPC_TOKEN`); None accepts all.
+    ipc_token: Option<IpcToken>,
 }
 
 impl Daemon {
     /// Create a new daemon for the given session.
     pub async fn new(session_name: String) -> anyhow::Result<Self> {
+        // Taken before anything else runs, and removed from the environment.
+        let ipc_token = IpcToken::take_from_env();
         let socket_path = crate::get_socket_path(&session_name);
 
         // Clean up stale socket if it exists
@@ -85,6 +91,9 @@ impl Daemon {
         let clipboard_changed_rx = Arc::new(Mutex::new(None));
 
         info!("Daemon started for session '{}' at {:?}", session_name, socket_path);
+        if ipc_token.is_some() {
+            info!("IPC requests must carry the token from {}", agent_rdp_protocol::IPC_TOKEN_ENV);
+        }
 
         Ok(Self {
             session_name,
@@ -98,6 +107,7 @@ impl Daemon {
             ws_handle,
             stream_fps,
             clipboard_changed_rx,
+            ipc_token,
         })
     }
 
@@ -124,9 +134,10 @@ impl Daemon {
                             let shutdown_tx = self.shutdown_tx.clone();
                             let disconnect_tx = self.disconnect_tx.clone();
                             let clipboard_changed_rx = Arc::clone(&self.clipboard_changed_rx);
+                            let ipc_token = self.ipc_token.clone();
 
                             tokio::spawn(async move {
-                                if let Err(e) = handle_client(stream, session, automation_state, ws_handle, session_name, start_time, shutdown_tx, disconnect_tx, clipboard_changed_rx).await {
+                                if let Err(e) = handle_client(stream, session, automation_state, ws_handle, session_name, start_time, shutdown_tx, disconnect_tx, clipboard_changed_rx, ipc_token).await {
                                     error!("Client handler error: {}", e);
                                 }
                             });
@@ -223,6 +234,7 @@ impl Daemon {
 }
 
 /// Handle a single client connection.
+#[allow(clippy::too_many_arguments)]
 async fn handle_client(
     stream: crate::ipc_server::IpcStream,
     rdp_session: Arc<Mutex<Option<RdpSession>>>,
@@ -233,6 +245,7 @@ async fn handle_client(
     shutdown_tx: broadcast::Sender<()>,
     disconnect_tx: tokio::sync::mpsc::Sender<()>,
     clipboard_changed_rx: ClipboardChangedRx,
+    ipc_token: Option<IpcToken>,
 ) -> anyhow::Result<()> {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
@@ -247,6 +260,19 @@ async fn handle_client(
         if n == 0 {
             // Client disconnected
             break;
+        }
+
+        // A daemon with a token answers nothing else - not even whether the line was a valid request.
+        if let Some(ref token) = ipc_token {
+            if !token.admits(line.trim()) {
+                warn!("Refused an IPC request without the right token; closing the connection");
+                let resp = Response::error(ErrorCode::Unauthorized, "missing or wrong IPC token");
+                let json = serde_json::to_string(&resp)? + "\n";
+                writer.write_all(json.as_bytes()).await?;
+                writer.flush().await?;
+                let _ = writer.shutdown().await;
+                return Ok(());
+            }
         }
 
         let request: Request = match serde_json::from_str(line.trim()) {
@@ -394,5 +420,151 @@ async fn process_request(
         Request::Locate(params) => {
             handlers::locate::handle(rdp_session, params).await
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ipc_server::IpcStream;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    /// Both ends of one IPC connection: (daemon side, client side).
+    async fn stream_pair() -> (IpcStream, IpcStream) {
+        #[cfg(windows)]
+        {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let (client, accepted) = tokio::join!(tokio::net::TcpStream::connect(addr), listener.accept());
+            (accepted.unwrap().0, client.unwrap())
+        }
+        #[cfg(unix)]
+        {
+            tokio::net::UnixStream::pair().unwrap()
+        }
+    }
+
+    /// Sends the lines one by one to a fresh client handler and collects the answers. Stops when
+    /// the daemon closes the connection; the bool says whether it did before every line was answered.
+    async fn exchange(token: Option<&str>, lines: &[&str]) -> (Vec<Response>, bool) {
+        let (daemon_side, client) = stream_pair().await;
+        let dir = std::env::temp_dir().join(format!("agent-rdp-ipc-test-{}", std::process::id()));
+        let (shutdown_tx, _) = broadcast::channel(1);
+        let (disconnect_tx, _disconnect_rx) = tokio::sync::mpsc::channel(1);
+        let handler = tokio::spawn(handle_client(
+            daemon_side,
+            Arc::new(Mutex::new(None)),
+            new_shared_state(dir),
+            Arc::new(Mutex::new(None)),
+            "ipc-test".to_string(),
+            Instant::now(),
+            shutdown_tx,
+            disconnect_tx,
+            Arc::new(Mutex::new(None)),
+            token.map(IpcToken::new),
+        ));
+
+        let (reader, mut writer) = tokio::io::split(client);
+        let mut reader = BufReader::new(reader);
+        let mut answers = Vec::new();
+        let mut closed_early = false;
+        for line in lines {
+            // A write after the daemon closed may fail - that is a closed connection, too.
+            if writer.write_all(format!("{}\n", line).as_bytes()).await.is_err() {
+                closed_early = true;
+                break;
+            }
+            let mut answer = String::new();
+            let n = tokio::time::timeout(Duration::from_secs(5), reader.read_line(&mut answer))
+                .await
+                .expect("the daemon answers within 5 s")
+                .unwrap_or(0);
+            if n == 0 {
+                closed_early = true;
+                break;
+            }
+            answers.push(serde_json::from_str(answer.trim()).expect("one JSON response per line"));
+        }
+        if !closed_early {
+            // After the last answer the connection must still be open for the next request,
+            // unless the last answer was a refusal.
+            let refused = answers.last().map(|r: &Response| !r.success && r.error.as_ref().map(|e| e.code) == Some(ErrorCode::Unauthorized));
+            if refused == Some(true) {
+                let mut rest = String::new();
+                let n = tokio::time::timeout(Duration::from_secs(5), reader.read_line(&mut rest)).await.expect("closed within 5 s").unwrap_or(0);
+                assert_eq!(n, 0, "the daemon closes the connection after a refusal");
+            }
+        }
+        drop(writer);
+        let _ = tokio::time::timeout(Duration::from_secs(5), handler).await;
+        (answers, closed_early)
+    }
+
+    fn is_pong(r: &Response) -> bool {
+        r.success && matches!(r.data, Some(ResponseData::Pong))
+    }
+
+    fn is_unauthorized(r: &Response) -> bool {
+        !r.success && r.error.as_ref().map(|e| e.code) == Some(ErrorCode::Unauthorized)
+    }
+
+    #[tokio::test]
+    async fn without_a_token_every_request_is_answered() {
+        let (answers, closed) = exchange(None, &[r#"{"type":"ping"}"#, r#"{"type":"ping","token":"anything"}"#]).await;
+        assert!(!closed);
+        assert_eq!(answers.len(), 2);
+        assert!(answers.iter().all(is_pong));
+    }
+
+    #[tokio::test]
+    async fn the_right_token_is_answered_on_every_line() {
+        let (answers, closed) = exchange(Some("s3cret"), &[
+            r#"{"type":"ping","token":"s3cret"}"#,
+            r#"{"type":"session_info","token":"s3cret"}"#,
+            r#"{"type":"screenshot","format":"png","token":"s3cret"}"#,
+        ]).await;
+        assert!(!closed);
+        assert!(is_pong(&answers[0]));
+        assert!(matches!(answers[1].data, Some(ResponseData::SessionInfo(_))));
+        // reaches the handler: not connected, not refused
+        assert_eq!(answers[2].error.as_ref().map(|e| e.code), Some(ErrorCode::NotConnected));
+    }
+
+    #[tokio::test]
+    async fn a_line_without_the_token_is_refused_and_the_connection_closed() {
+        let (answers, closed) = exchange(Some("s3cret"), &[r#"{"type":"ping"}"#, r#"{"type":"ping","token":"s3cret"}"#]).await;
+        assert_eq!(answers.len(), 1, "nothing after the refusal: {:?}", answers);
+        assert!(is_unauthorized(&answers[0]));
+        assert!(closed);
+    }
+
+    #[tokio::test]
+    async fn a_wrong_token_is_refused() {
+        let (answers, _) = exchange(Some("s3cret"), &[r#"{"type":"session_info","token":"s3creT"}"#]).await;
+        assert_eq!(answers.len(), 1);
+        assert!(is_unauthorized(&answers[0]));
+    }
+
+    #[tokio::test]
+    async fn every_line_needs_it_not_only_the_first() {
+        let (answers, closed) = exchange(Some("s3cret"), &[
+            r#"{"type":"ping","token":"s3cret"}"#,
+            r#"{"type":"shutdown"}"#,
+            r#"{"type":"ping","token":"s3cret"}"#,
+        ]).await;
+        assert!(is_pong(&answers[0]));
+        assert!(is_unauthorized(&answers[1]));
+        assert_eq!(answers.len(), 2);
+        assert!(closed);
+    }
+
+    #[tokio::test]
+    async fn invalid_lines_and_the_audio_stream_are_refused_too() {
+        let (answers, _) = exchange(Some("s3cret"), &["not json"]).await;
+        assert!(is_unauthorized(&answers[0]), "no parser error that would tell what the daemon expects");
+        let (answers, _) = exchange(Some("s3cret"), &[r#"{"type":"audio_attach"}"#]).await;
+        assert!(is_unauthorized(&answers[0]));
+        let (answers, _) = exchange(Some("s3cret"), &[r#"{"type":"audio_attach","token":"s3cret"}"#]).await;
+        assert_eq!(answers[0].error.as_ref().map(|e| e.code), Some(ErrorCode::NotConnected), "with the token it reaches the audio check");
     }
 }
