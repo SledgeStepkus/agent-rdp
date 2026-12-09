@@ -4,4 +4,4 @@ import type { MouseButton } from "./MouseButton.js";
 /**
  * Mouse operation request.
  */
-export type MouseRequest = { "action": "move", x: number, y: number, } | { "action": "click", x: number, y: number, } | { "action": "right_click", x: number, y: number, } | { "action": "double_click", x: number, y: number, } | { "action": "middle_click", x: number, y: number, } | { "action": "drag", from_x: number, from_y: number, to_x: number, to_y: number, } | { "action": "button_down", button: MouseButton, } | { "action": "button_up", button: MouseButton, };
+export type MouseRequest = { "action": "move", x: number, y: number, } | { "action": "click", x: number, y: number, } | { "action": "right_click", x: number, y: number, } | { "action": "double_click", x: number, y: number, } | { "action": "middle_click", x: number, y: number, } | { "action": "drag", from_x: number, from_y: number, to_x: number, to_y: number, } | { "action": "button_down", button: MouseButton, x?: number, y?: number, } | { "action": "button_up", button: MouseButton, x?: number, y?: number, };

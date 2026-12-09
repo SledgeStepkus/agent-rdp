@@ -200,7 +200,11 @@ impl RdpSession {
             #[cfg(all(not(windows), not(target_os = "macos")))]
             platform: MajorPlatformType::UNIX,
             pointer_software_rendering: true,
-            performance_flags: PerformanceFlags::default(),
+            // IronRDP's default also sets DISABLE_FULLWINDOWDRAG: Windows then drags only an
+            // outline and the window jumps when the button is let go. A client that presses,
+            // moves and releases (button_down/button_up with a position) wants the window to
+            // follow the pointer, so the window's contents go with the drag.
+            performance_flags: PerformanceFlags::DISABLE_MENUANIMATIONS | PerformanceFlags::ENABLE_FONT_SMOOTHING,
             enable_server_pointer: false,
             request_data: None,
             autologon: true,

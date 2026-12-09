@@ -167,7 +167,17 @@ pub struct SessionInfo {
     /// Time since daemon started (seconds).
     #[ts(type = "number")]
     pub uptime_secs: u64,
+
+    /// What this build can do beyond the original protocol, so a client can tell it from an
+    /// older one (an older build leaves the field out): "button_position" - `button_down` and
+    /// `button_up` take a position.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub features: Option<Vec<String>>,
 }
+
+/// The features this build announces in `SessionInfo`.
+pub const FEATURES: &[&str] = &["button_position"];
 
 /// Connection state.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, TS)]

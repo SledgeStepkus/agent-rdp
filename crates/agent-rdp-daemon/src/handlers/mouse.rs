@@ -165,15 +165,30 @@ pub async fn handle(
             rdp.send_input(events).await
         }
 
-        MouseRequest::ButtonDown { button } => {
+        // With a position: move there, then the button - like Drag does, so a caller can press,
+        // move with `move` and release, and the target sees a drag as it happens (a window follows
+        // the pointer). Without a position the old event at (0, 0).
+        MouseRequest::ButtonDown { button, x, y } => {
             let flags = button_to_flags(button) | PointerFlags::DOWN;
-            let events = vec![create_mouse_event(0, 0, flags | PointerFlags::MOVE)];
+            let events = match (x, y) {
+                (Some(x), Some(y)) => vec![
+                    create_mouse_event(x, y, PointerFlags::MOVE),
+                    create_mouse_event(x, y, flags),
+                ],
+                _ => vec![create_mouse_event(0, 0, flags | PointerFlags::MOVE)],
+            };
             rdp.send_input(events).await
         }
 
-        MouseRequest::ButtonUp { button } => {
+        MouseRequest::ButtonUp { button, x, y } => {
             let flags = button_to_flags(button);
-            let events = vec![create_mouse_event(0, 0, flags | PointerFlags::MOVE)];
+            let events = match (x, y) {
+                (Some(x), Some(y)) => vec![
+                    create_mouse_event(x, y, PointerFlags::MOVE),
+                    create_mouse_event(x, y, flags),
+                ],
+                _ => vec![create_mouse_event(0, 0, flags | PointerFlags::MOVE)],
+            };
             rdp.send_input(events).await
         }
 

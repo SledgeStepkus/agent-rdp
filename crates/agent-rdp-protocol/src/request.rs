@@ -198,11 +198,29 @@ pub enum MouseRequest {
         to_y: u16,
     },
 
-    /// Press and hold a mouse button.
-    ButtonDown { button: MouseButton },
+    /// Press and hold a mouse button. With `x`/`y` the pointer moves there first and the button
+    /// goes down at that position - the start of a drag the caller moves on with `move`.
+    /// Without them the event goes to (0, 0), as before.
+    ButtonDown {
+        button: MouseButton,
+        #[serde(default)]
+        #[ts(optional)]
+        x: Option<u16>,
+        #[serde(default)]
+        #[ts(optional)]
+        y: Option<u16>,
+    },
 
-    /// Release a mouse button.
-    ButtonUp { button: MouseButton },
+    /// Release a mouse button - at `x`/`y` when given (see `ButtonDown`).
+    ButtonUp {
+        button: MouseButton,
+        #[serde(default)]
+        #[ts(optional)]
+        x: Option<u16>,
+        #[serde(default)]
+        #[ts(optional)]
+        y: Option<u16>,
+    },
 }
 
 /// Mouse button identifiers.
@@ -395,6 +413,27 @@ mod tests {
         let json = serde_json::to_string(&req).unwrap();
         assert!(json.contains("\"action\":\"click\""));
         assert!(json.contains("\"x\":100"));
+    }
+
+    #[test]
+    fn test_button_with_and_without_position() {
+        let with: Request = serde_json::from_str(r#"{"type":"mouse","action":"button_down","button":"left","x":10,"y":20}"#).unwrap();
+        match with {
+            Request::Mouse(MouseRequest::ButtonDown { button, x, y }) => {
+                assert_eq!(button, MouseButton::Left);
+                assert_eq!((x, y), (Some(10), Some(20)));
+            }
+            _ => panic!("unexpected request type"),
+        }
+        // the form of the original protocol still reads
+        let without: Request = serde_json::from_str(r#"{"type":"mouse","action":"button_up","button":"right"}"#).unwrap();
+        match without {
+            Request::Mouse(MouseRequest::ButtonUp { button, x, y }) => {
+                assert_eq!(button, MouseButton::Right);
+                assert_eq!((x, y), (None, None));
+            }
+            _ => panic!("unexpected request type"),
+        }
     }
 
     #[test]

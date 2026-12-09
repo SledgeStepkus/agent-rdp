@@ -370,6 +370,7 @@ async fn process_request(
                 height,
                 pid: std::process::id(),
                 uptime_secs: start_time.elapsed().as_secs(),
+                features: Some(agent_rdp_protocol::FEATURES.iter().map(|f| f.to_string()).collect()),
             }))
         }
 

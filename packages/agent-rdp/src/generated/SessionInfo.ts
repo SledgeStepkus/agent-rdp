@@ -32,4 +32,10 @@ pid: number,
 /**
  * Time since daemon started (seconds).
  */
-uptime_secs: number, };
+uptime_secs: number, 
+/**
+ * What this build can do beyond the original protocol, so a client can tell it from an
+ * older one (an older build leaves the field out): "button_position" - `button_down` and
+ * `button_up` take a position.
+ */
+features?: Array<string>, };
