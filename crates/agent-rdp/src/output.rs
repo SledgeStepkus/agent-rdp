@@ -52,6 +52,9 @@ impl Output {
             ResponseData::Screenshot { width, height, format, .. } => {
                 println!("Screenshot: {}x{} ({})", width, height, format);
             }
+            ResponseData::Frame { width, height, generation, rects, bytes, .. } => {
+                println!("Frame: {}x{}, generation {}, {} changed rectangle(s), {} bytes", width, height, generation, rects.len(), bytes);
+            }
             ResponseData::Clipboard { text } => {
                 println!("{}", text);
             }

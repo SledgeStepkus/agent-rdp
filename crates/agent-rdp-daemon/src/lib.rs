@@ -6,6 +6,7 @@
 pub mod audio;
 pub mod automation;
 pub mod daemon;
+pub mod frames;
 pub mod handlers;
 pub mod ipc_auth;
 pub mod ipc_server;

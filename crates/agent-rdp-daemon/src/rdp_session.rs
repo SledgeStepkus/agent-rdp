@@ -22,6 +22,7 @@ use ironrdp_dvc::DrdynvcClient;
 use ironrdp_rdpdr::Rdpdr;
 
 use crate::audio::{AudioCapture, AudioPlayback, SharedAudioHub};
+use crate::frames::{DirtyMap, FrameSource, LinkCounters};
 use crate::automation::{AutomationDvc, SharedDvcState};
 use crate::rdpdr::MultiDriveBackend;
 use ironrdp_rdpsnd::client::{NoopRdpsndBackend, Rdpsnd};
@@ -72,7 +73,29 @@ pub struct RdpConfig {
     pub automation_dvc_state: Option<SharedDvcState>,
     /// Audio redirection (remote sound out, microphone in) through this hub, if provided.
     pub audio: Option<SharedAudioHub>,
+    /// How the server may compress what it sends.
+    pub link: LinkOptions,
 }
+
+/// How the server may compress the picture on its way here. All off is the plain connection:
+/// bitmap updates in RDP 6.0 planar compression at 32 bits, nothing else.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct LinkOptions {
+    /// RDP 6.1 bulk compression of the server's data.
+    pub bulk_compression: bool,
+    /// Lossy bitmap compression (colour subsampling, dynamic colour fidelity).
+    pub lossy: bool,
+    /// Announce the RemoteFX codec.
+    pub remotefx: bool,
+    /// The graphics pipeline ([MS-RDPEGFX]): the server sends frames in RemoteFX Progressive,
+    /// ClearCodec and planar instead of bitmap updates - what Microsoft's own client uses.
+    pub graphics_pipeline: bool,
+}
+
+/// The graphics pipeline needs no callbacks: the session composites its output into the picture.
+struct GfxEvents;
+
+impl ironrdp_egfx::client::GraphicsPipelineHandler for GfxEvents {}
 
 use crate::automation::DvcCommandReceiver;
 
@@ -128,6 +151,18 @@ struct SharedState {
     drives: Vec<DriveMapping>,
     /// Clipboard state for CLIPRDR.
     clipboard: Arc<parking_lot::Mutex<clipboard::ClipboardState>>,
+    /// Which parts of the picture changed when (the `frame` request).
+    dirty: DirtyMap,
+}
+
+impl crate::frames::Picture for SharedState {
+    fn image(&self) -> (u16, u16, &[u8]) {
+        (self.image.width(), self.image.height(), self.image.data())
+    }
+
+    fn dirty(&self) -> &DirtyMap {
+        &self.dirty
+    }
 }
 
 /// An active RDP session with background frame processing.
@@ -138,6 +173,12 @@ pub struct RdpSession {
     command_tx: mpsc::Sender<SessionCommand>,
     /// Whether audio is redirected to the audio hub.
     audio: bool,
+    /// What the connection asked of the server's compression.
+    link: LinkOptions,
+    /// Counters of the connection.
+    counters: Arc<LinkCounters>,
+    /// Tells waiting `frame` requests that the picture changed.
+    changed_rx: tokio::sync::watch::Receiver<u64>,
     /// Handle to the background task
     _task_handle: tokio::task::JoinHandle<()>,
 }
@@ -186,10 +227,21 @@ impl RdpSession {
             work_dir: String::new(),
             remote_application_mode: false,
             rail_support_level: ironrdp_pdu::rdp::capability_sets::RailSupportLevel::empty(),
-            compression_type: None,
+            compression_type: config
+                .link
+                .bulk_compression
+                .then_some(ironrdp_pdu::rdp::client_info::CompressionType::Rdp61),
             multitransport_flags: None,
-            support_dyn_vc_gfx_protocol: false,
-            bitmap: None,
+            support_dyn_vc_gfx_protocol: config.link.graphics_pipeline,
+            bitmap: (config.link.lossy || config.link.remotefx).then(|| ironrdp_connector::BitmapConfig {
+                lossy_compression: config.link.lossy,
+                color_depth: 32,
+                codecs: if config.link.remotefx {
+                    ironrdp_pdu::rdp::capability_sets::client_codecs_capabilities(&[]).unwrap_or_default()
+                } else {
+                    Default::default()
+                },
+            }),
             client_build: 0,
             client_name: "agent-rdp".to_string(),
             client_dir: String::new(),
@@ -307,6 +359,12 @@ impl RdpSession {
             drdynvc = Some(drdynvc.unwrap_or_default().with_listener(listener));
             info!("Audio redirection enabled (sound out, microphone in)");
         }
+        if config.link.graphics_pipeline {
+            // No H.264 decoder: the server then keeps to RemoteFX Progressive, ClearCodec and planar.
+            let gfx = ironrdp_egfx::client::GraphicsPipelineClient::new(Box::new(GfxEvents), None);
+            drdynvc = Some(drdynvc.unwrap_or_default().with_dynamic_channel(gfx));
+            info!("Graphics pipeline (EGFX) announced");
+        }
         if let Some(drdynvc) = drdynvc {
             connector.attach_static_channel(drdynvc);
         }
@@ -381,6 +439,9 @@ impl RdpSession {
         .build();
 
         // Create shared state
+        let dirty = DirtyMap::new(connection_result.desktop_size.width, connection_result.desktop_size.height);
+        let (changed_tx, changed_rx) = tokio::sync::watch::channel(dirty.generation());
+        let counters = Arc::new(LinkCounters::default());
         let shared = Arc::new(RwLock::new(SharedState {
             image,
             host: config.host.clone(),
@@ -388,6 +449,7 @@ impl RdpSession {
             height: config.height,
             drives: config.drives.clone(),
             clipboard: clipboard_state,
+            dirty,
         }));
 
         // Create command channel
@@ -395,11 +457,14 @@ impl RdpSession {
 
         // Spawn background frame processor
         let shared_clone = Arc::clone(&shared);
+        let counters_clone = Arc::clone(&counters);
         let task_handle = tokio::spawn(async move {
             run_frame_processor(
                 upgraded_framed,
                 active_stage,
                 shared_clone,
+                counters_clone,
+                changed_tx,
                 command_rx,
                 disconnect_notify,
                 clipboard_backend_rx,
@@ -413,6 +478,9 @@ impl RdpSession {
             shared,
             command_tx,
             audio: audio_enabled,
+            link: config.link,
+            counters,
+            changed_rx,
             _task_handle: task_handle,
         })
     }
@@ -492,6 +560,26 @@ impl RdpSession {
     /// Whether the session redirects audio (connected with `audio: true`).
     pub fn audio_enabled(&self) -> bool {
         self.audio
+    }
+
+    /// What the connection asked of the server's compression.
+    pub fn link_options(&self) -> LinkOptions {
+        self.link
+    }
+
+    /// Counters of the connection: bytes and PDUs received, graphics updates applied.
+    pub fn counters(&self) -> &LinkCounters {
+        &self.counters
+    }
+
+    /// The picture's current generation (see the `frame` request).
+    pub fn generation(&self) -> u64 {
+        *self.changed_rx.borrow()
+    }
+
+    /// The picture and its changes for a `frame` request - usable without holding the session.
+    pub fn frame_source(&self) -> FrameSource<impl crate::frames::Picture> {
+        FrameSource::new(Arc::clone(&self.shared), self.changed_rx.clone())
     }
 
     /// Get the desktop width.
@@ -621,6 +709,8 @@ async fn run_frame_processor(
     mut framed: TokioFramed<tokio_rustls::client::TlsStream<TcpStream>>,
     mut active_stage: ActiveStage,
     shared: Arc<RwLock<SharedState>>,
+    counters: Arc<LinkCounters>,
+    changed_tx: tokio::sync::watch::Sender<u64>,
     mut command_rx: mpsc::Receiver<SessionCommand>,
     disconnect_notify: Option<DisconnectNotify>,
     mut clipboard_backend_rx: mpsc::UnboundedReceiver<clipboard::BackendMessage>,
@@ -642,18 +732,24 @@ async fn run_frame_processor(
                         // Process input and collect response frames
                         let frames_to_send: Vec<Vec<u8>> = {
                             let mut state = shared.write();
+                            let state = &mut *state;
                             match active_stage.process_fastpath_input(&mut state.image, &events) {
                                 Ok(outputs) => {
                                     debug!("Input processing generated {} outputs", outputs.len());
-                                    outputs.into_iter()
-                                        .filter_map(|o| {
-                                            if let ActiveStageOutput::ResponseFrame(frame) = o {
-                                                Some(frame)
-                                            } else {
-                                                None
-                                            }
-                                        })
-                                        .collect()
+                                    let mut frames = Vec::new();
+                                    let mut regions = Vec::new();
+                                    for output in outputs {
+                                        match output {
+                                            ActiveStageOutput::ResponseFrame(frame) => frames.push(frame),
+                                            // the pointer, drawn into the picture at its new place
+                                            ActiveStageOutput::GraphicsUpdate(region) => regions.push(region),
+                                            _ => {}
+                                        }
+                                    }
+                                    if let Some(generation) = state.dirty.mark(&regions) {
+                                        let _ = changed_tx.send(generation);
+                                    }
+                                    frames
                                 }
                                 Err(e) => {
                                     error!("Failed to process input: {}", e);
@@ -770,17 +866,23 @@ async fn run_frame_processor(
             result = framed.read_pdu() => {
                 match result {
                     Ok((action, payload)) => {
+                        counters.received(payload.len());
                         // Process frame and collect responses
                         let (frames_to_send, should_terminate) = {
                             let mut state = shared.write();
+                            let state = &mut *state;
                             match active_stage.process(&mut state.image, action, &payload, framed.last_read_at()) {
                                 Ok(outputs) => {
                                     let mut frames = Vec::new();
+                                    let mut regions = Vec::new();
                                     let mut terminate = false;
                                     for output in outputs {
                                         match output {
                                             ActiveStageOutput::ResponseFrame(frame) => {
                                                 frames.push(frame);
+                                            }
+                                            ActiveStageOutput::GraphicsUpdate(region) => {
+                                                regions.push(region);
                                             }
                                             ActiveStageOutput::Terminate(reason) => {
                                                 warn!("Session terminated: {:?}", reason);
@@ -788,6 +890,12 @@ async fn run_frame_processor(
                                             }
                                             _ => {}
                                         }
+                                    }
+                                    // The graphics pipeline may have given the picture another size.
+                                    state.dirty.fit(state.image.width(), state.image.height());
+                                    counters.updated(regions.len());
+                                    if let Some(generation) = state.dirty.mark(&regions) {
+                                        let _ = changed_tx.send(generation);
                                     }
                                     (frames, terminate)
                                 }

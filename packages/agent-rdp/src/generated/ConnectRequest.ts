@@ -62,4 +62,24 @@ serve_viewer: boolean,
  * Redirect audio: the remote sound is streamed to clients that send `audio_attach`
  * (nothing plays locally), and the remote side gets a microphone fed by those clients.
  */
-audio: boolean, };
+audio: boolean, 
+/**
+ * Ask the server for RDP bulk compression (RDP 6.1) of everything it sends: the same
+ * picture in a fraction of the bytes, for a little decoding time. Worth it on any link
+ * that is not a local network.
+ */
+bulk_compression: boolean, 
+/**
+ * Allow the server lossy bitmap compression (colour subsampling, dynamic colour fidelity).
+ */
+lossy: boolean, 
+/**
+ * Announce the RemoteFX codec; a server that has it enabled sends the picture with it.
+ */
+remotefx: boolean, 
+/**
+ * Announce the graphics pipeline ([MS-RDPEGFX]): the server sends frames in RemoteFX
+ * Progressive, ClearCodec and planar instead of bitmap updates - far fewer bytes for a
+ * screen that changes as a whole.
+ */
+graphics_pipeline: boolean, };

@@ -11,6 +11,12 @@ use crate::daemon::{ClipboardChangedRx, SharedWsHandle};
 use crate::rdp_session::{DisconnectNotify, RdpConfig, RdpSession};
 use crate::ws_server::{WsServer, WsServerConfig};
 
+/// One connect at a time. Two at once for the same remote user push each other out: the server
+/// drops the first session the moment the second signs in, and a session dropped by the server
+/// ends the daemon - with the new session in it. The second request waits, then replaces the
+/// first one's session the orderly way (see below).
+static CONNECTING: Mutex<()> = Mutex::const_new(());
+
 /// Handle a connect request.
 pub async fn handle(
     rdp_session: &Arc<Mutex<Option<RdpSession>>>,
@@ -20,6 +26,7 @@ pub async fn handle(
     disconnect_notify: DisconnectNotify,
     clipboard_changed_rx: &ClipboardChangedRx,
 ) -> Response {
+    let _one_at_a_time = CONNECTING.lock().await;
     let enable_automation = params.enable_win_automation;
     let stream_port = params.stream_port;
     let stream_fps = params.stream_fps;
@@ -99,6 +106,12 @@ pub async fn handle(
         drives,
         automation_dvc_state,
         audio: params.audio.then(crate::audio::hub),
+        link: crate::rdp_session::LinkOptions {
+            bulk_compression: params.bulk_compression,
+            lossy: params.lossy,
+            remotefx: params.remotefx,
+            graphics_pipeline: params.graphics_pipeline,
+        },
     };
 
     // Attempt connection

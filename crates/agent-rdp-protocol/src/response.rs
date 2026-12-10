@@ -93,6 +93,29 @@ pub enum ResponseData {
         text: String,
     },
 
+    /// The changed parts of the picture (`Request::Frame`). `bytes` bytes of JPEG follow the
+    /// response line: the rectangles' pictures in order.
+    Frame {
+        /// The RDP connection the generation counts for.
+        #[ts(type = "number")]
+        epoch: u64,
+        /// The state of the picture these rectangles bring the client to.
+        #[ts(type = "number")]
+        generation: u64,
+        /// Desktop width.
+        width: u16,
+        /// Desktop height.
+        height: u16,
+        /// Image format of the rectangles ("jpeg").
+        format: String,
+        /// The changed rectangles; empty when nothing changed.
+        rects: Vec<FrameRect>,
+        /// Length of all pictures together.
+        bytes: u32,
+        /// Milliseconds the daemon took to copy and encode them (the wait for a change not counted).
+        ms: u32,
+    },
+
     /// Session information.
     SessionInfo(SessionInfo),
 
@@ -174,10 +197,55 @@ pub struct SessionInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub features: Option<Vec<String>>,
+
+    /// Counters of the RDP connection (if connected).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub link: Option<LinkStats>,
 }
 
-/// The features this build announces in `SessionInfo`.
-pub const FEATURES: &[&str] = &["button_position"];
+/// One changed rectangle of a `Frame` response.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../packages/agent-rdp/src/generated/")]
+pub struct FrameRect {
+    pub x: u16,
+    pub y: u16,
+    pub width: u16,
+    pub height: u16,
+    /// Length of this rectangle's picture.
+    pub bytes: u32,
+}
+
+/// Counters of the RDP connection since it was made.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../packages/agent-rdp/src/generated/")]
+pub struct LinkStats {
+    /// Bytes received from the server (RDP PDUs, after TLS).
+    #[ts(type = "number")]
+    pub rx_bytes: u64,
+    /// PDUs received from the server.
+    #[ts(type = "number")]
+    pub rx_pdus: u64,
+    /// Graphics updates applied to the picture.
+    #[ts(type = "number")]
+    pub updates: u64,
+    /// The picture's current generation (see `FrameRequest`).
+    #[ts(type = "number")]
+    pub generation: u64,
+    /// The connection asked for bulk compression.
+    pub bulk_compression: bool,
+    /// The connection allowed lossy bitmap compression.
+    pub lossy: bool,
+    /// The connection announced the RemoteFX codec.
+    pub remotefx: bool,
+    /// The connection announced the graphics pipeline.
+    pub graphics_pipeline: bool,
+}
+
+/// The features this build announces in `SessionInfo`: "button_position" - `button_down` and
+/// `button_up` take a position; "frames" - the `frame` request and a `screenshot` as JPEG;
+/// "link_compression" - `connect` takes `bulk_compression`, `lossy`, `remotefx` and `graphics_pipeline`.
+pub const FEATURES: &[&str] = &["button_position", "frames", "link_compression"];
 
 /// Connection state.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, TS)]

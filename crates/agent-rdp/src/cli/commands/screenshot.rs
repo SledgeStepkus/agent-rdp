@@ -35,7 +35,7 @@ pub async fn run(
         }
     };
 
-    let request = Request::Screenshot(ScreenshotRequest { format });
+    let request = Request::Screenshot(ScreenshotRequest { format, quality: 80 });
     let response = client.send(&request, timeout_ms).await?;
 
     if !response.success {

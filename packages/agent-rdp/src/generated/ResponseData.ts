@@ -3,6 +3,7 @@ import type { AccessibilitySnapshot } from "./AccessibilitySnapshot.js";
 import type { AutomationStatus } from "./AutomationStatus.js";
 import type { ClickResult } from "./ClickResult.js";
 import type { ElementValue } from "./ElementValue.js";
+import type { FrameRect } from "./FrameRect.js";
 import type { LocateResult } from "./LocateResult.js";
 import type { MappedDrive } from "./MappedDrive.js";
 import type { RunResult } from "./RunResult.js";
@@ -45,7 +46,39 @@ base64: string, } | { "type": "clipboard",
 /**
  * Text content.
  */
-text: string, } | { "type": "session_info" } & SessionInfo | { "type": "drive_list", 
+text: string, } | { "type": "frame", 
+/**
+ * The RDP connection the generation counts for.
+ */
+epoch: number, 
+/**
+ * The state of the picture these rectangles bring the client to.
+ */
+generation: number, 
+/**
+ * Desktop width.
+ */
+width: number, 
+/**
+ * Desktop height.
+ */
+height: number, 
+/**
+ * Image format of the rectangles ("jpeg").
+ */
+format: string, 
+/**
+ * The changed rectangles; empty when nothing changed.
+ */
+rects: Array<FrameRect>, 
+/**
+ * Length of all pictures together.
+ */
+bytes: number, 
+/**
+ * Milliseconds the daemon took to copy and encode them (the wait for a change not counted).
+ */
+ms: number, } | { "type": "session_info" } & SessionInfo | { "type": "drive_list", 
 /**
  * Mapped drives.
  */

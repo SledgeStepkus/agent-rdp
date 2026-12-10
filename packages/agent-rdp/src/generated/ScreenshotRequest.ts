@@ -8,4 +8,8 @@ export type ScreenshotRequest = {
 /**
  * Image format.
  */
-format: ImageFormat, };
+format: ImageFormat, 
+/**
+ * JPEG quality 1-100 (default: 80); PNG ignores it.
+ */
+quality: number, };

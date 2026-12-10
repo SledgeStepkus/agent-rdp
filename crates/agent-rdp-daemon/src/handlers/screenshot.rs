@@ -30,37 +30,39 @@ pub async fn handle(
     let width = width as u32;
     let height = height as u32;
 
-    // Convert to an image::RgbaImage
-    let rgba_image = match image::RgbaImage::from_raw(width, height, data) {
-        Some(img) => img,
-        None => {
-            return Response::error(
-                ErrorCode::InternalError,
-                "Failed to create image from decoded data",
-            );
-        }
-    };
-
-    // Encode to requested format
-    let format = match params.format {
-        ImageFormat::Png => ImgFormat::Png,
-        ImageFormat::Jpeg => ImgFormat::Jpeg,
-    };
-
     let format_str = match params.format {
         ImageFormat::Png => "png",
         ImageFormat::Jpeg => "jpeg",
     };
 
-    let mut buffer = Cursor::new(Vec::new());
-    if let Err(e) = rgba_image.write_to(&mut buffer, format) {
-        return Response::error(
-            ErrorCode::InternalError,
-            format!("Failed to encode image: {}", e),
-        );
-    }
+    let encoded = match params.format {
+        ImageFormat::Png => {
+            let rgba_image = match image::RgbaImage::from_raw(width, height, data) {
+                Some(img) => img,
+                None => {
+                    return Response::error(
+                        ErrorCode::InternalError,
+                        "Failed to create image from decoded data",
+                    );
+                }
+            };
+            let mut buffer = Cursor::new(Vec::new());
+            if let Err(e) = rgba_image.write_to(&mut buffer, ImgFormat::Png) {
+                return Response::error(
+                    ErrorCode::InternalError,
+                    format!("Failed to encode image: {}", e),
+                );
+            }
+            buffer.into_inner()
+        }
+        // JPEG has no alpha: encoded from the RGBA directly (the image crate refuses Rgba8 here)
+        ImageFormat::Jpeg => match crate::frames::jpeg(&data, width as u16, height as u16, params.quality) {
+            Ok(jpeg) => jpeg,
+            Err(e) => return Response::error(ErrorCode::InternalError, e),
+        },
+    };
 
-    let base64_data = base64::engine::general_purpose::STANDARD.encode(buffer.into_inner());
+    let base64_data = base64::engine::general_purpose::STANDARD.encode(encoded);
 
     Response::success(ResponseData::Screenshot {
         width,

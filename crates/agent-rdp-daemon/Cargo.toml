@@ -33,6 +33,7 @@ ironrdp-rdpsnd = { workspace = true }
 ironrdp-rdpeai = { workspace = true }
 ironrdp-svc = { workspace = true }
 ironrdp-dvc = { workspace = true }
+ironrdp-egfx = { workspace = true }
 
 # Certificate parsing
 x509-cert = { workspace = true }
@@ -45,6 +46,7 @@ webpki-roots = { workspace = true }
 # Image processing
 image = { workspace = true }
 base64 = { workspace = true }
+jpeg-encoder = { workspace = true }
 
 # Logging
 tracing = { workspace = true }

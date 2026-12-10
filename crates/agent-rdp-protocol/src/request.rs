@@ -47,6 +47,10 @@ pub enum Request {
     /// samples in. Needs a session connected with `audio: true`.
     AudioAttach,
 
+    /// The changed parts of the picture as JPEG (see `FrameRequest`): one response line, then
+    /// the JPEG bytes it announces.
+    Frame(FrameRequest),
+
     /// Ping the daemon (for health checks).
     Ping,
 
@@ -120,6 +124,26 @@ pub struct ConnectRequest {
     /// (nothing plays locally), and the remote side gets a microphone fed by those clients.
     #[serde(default)]
     pub audio: bool,
+
+    /// Ask the server for RDP bulk compression (RDP 6.1) of everything it sends: the same
+    /// picture in a fraction of the bytes, for a little decoding time. Worth it on any link
+    /// that is not a local network.
+    #[serde(default)]
+    pub bulk_compression: bool,
+
+    /// Allow the server lossy bitmap compression (colour subsampling, dynamic colour fidelity).
+    #[serde(default)]
+    pub lossy: bool,
+
+    /// Announce the RemoteFX codec; a server that has it enabled sends the picture with it.
+    #[serde(default)]
+    pub remotefx: bool,
+
+    /// Announce the graphics pipeline ([MS-RDPEGFX]): the server sends frames in RemoteFX
+    /// Progressive, ClearCodec and planar instead of bitmap updates - far fewer bytes for a
+    /// screen that changes as a whole.
+    #[serde(default)]
+    pub graphics_pipeline: bool,
 }
 
 fn default_stream_fps() -> u32 {
@@ -147,6 +171,10 @@ impl Default for ConnectRequest {
             stream_quality: default_stream_quality(),
             serve_viewer: false,
             audio: false,
+            bulk_compression: false,
+            lossy: false,
+            remotefx: false,
+            graphics_pipeline: false,
         }
     }
 }
@@ -158,6 +186,50 @@ pub struct ScreenshotRequest {
     /// Image format.
     #[serde(default)]
     pub format: ImageFormat,
+
+    /// JPEG quality 1-100 (default: 80); PNG ignores it.
+    #[serde(default = "default_stream_quality")]
+    pub quality: u8,
+}
+
+/// What changed in the picture since the client last asked.
+///
+/// The daemon numbers the states of the picture (`generation`); a client says which one it has
+/// drawn and gets the tiles that changed since, merged into rectangles, each a JPEG of its own.
+/// The response line (`ResponseData::Frame`) is followed by the JPEGs, one after the other -
+/// `bytes` of them in all, each rectangle's share in its `bytes`.
+///
+/// With `wait_ms` the daemon answers as soon as something changed, or after that time with no
+/// rectangle at all: a client that asks again after every answer gets each change the moment
+/// it arrives and never an unchanged picture.
+///
+/// Generations count per RDP connection (`epoch`); a client whose epoch is not the daemon's
+/// gets the whole picture.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../packages/agent-rdp/src/generated/")]
+pub struct FrameRequest {
+    /// The generation the client has (0: nothing - the whole picture).
+    #[serde(default)]
+    #[ts(type = "number")]
+    pub since: u64,
+
+    /// The epoch that generation belongs to.
+    #[serde(default)]
+    #[ts(type = "number")]
+    pub epoch: u64,
+
+    /// Wait up to this long for a change (0: answer at once; at most 30 s).
+    #[serde(default)]
+    pub wait_ms: u32,
+
+    /// JPEG quality 1-100 (default: 80).
+    #[serde(default = "default_stream_quality")]
+    pub quality: u8,
+
+    /// When anything changed, send the whole picture as one rectangle rather than the changed
+    /// parts - a screenshot that is not encoded again while the screen stands still.
+    #[serde(default)]
+    pub full: bool,
 }
 
 /// Supported image formats.

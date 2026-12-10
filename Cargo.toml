@@ -45,6 +45,7 @@ ironrdp-rdpsnd = "0.11"
 ironrdp-rdpeai = "0.2"
 ironrdp-svc = "0.10"
 ironrdp-dvc = "0.10"
+ironrdp-egfx = "0.5"
 
 # Certificate parsing
 x509-cert = "0.2"
@@ -58,6 +59,8 @@ webpki-roots = "0.26"
 # Image processing
 image = { version = "0.25", features = ["png", "jpeg"] }
 base64 = "0.22"
+# JPEG of the picture's changed parts (frame request): takes RGBA as it is, SIMD on x86
+jpeg-encoder = { version = "0.7", features = ["simd"] }
 
 # Logging
 tracing = "0.1"

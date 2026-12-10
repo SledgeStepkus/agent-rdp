@@ -443,6 +443,59 @@ negotiated in both directions.
 The server must allow audio capture redirection for the microphone. Windows 10/11 Pro allows it by
 default, and RD Session Hosts need the policy "Allow audio recording redirection".
 
+## Frames (only what changed)
+
+A screenshot is the whole desktop, encoded again for every request. A client that follows the
+screen - a viewer, a recorder - asks for a `frame` instead: the daemon numbers the states of the
+picture (`generation`) and answers with the tiles that changed since the generation the client
+names, merged into rectangles, each a JPEG of its own.
+
+```json
+{"type":"frame","since":17,"epoch":4096123,"wait_ms":1000,"quality":80}
+```
+
+The response is one line, followed by `bytes` bytes of JPEG - the rectangles' pictures in order,
+as they are (no base64):
+
+```json
+{"success":true,"data":{"type":"frame","epoch":4096123,"generation":19,"width":1280,"height":800,
+ "format":"jpeg","ms":2,"rects":[{"x":64,"y":128,"width":256,"height":64,"bytes":3187}],"bytes":3187}}
+```
+
+- `since: 0`, another `epoch` (generations count per RDP connection) and a change of most of the
+  screen bring the whole picture, cut into bands that are encoded side by side.
+- With `wait_ms` the daemon answers the moment something changed, or after that time with no
+  rectangle. A client that asks again after every answer gets each change as it arrives and
+  nothing for a still screen; whatever changed while it was busy comes in one answer.
+- `full: true` answers any change with the whole picture as one rectangle - a screenshot that
+  is not encoded again while the screen stands still.
+- The rectangles' edges are multiples of 64 pixels, so their JPEG blocks fall on the same grid as
+  the whole picture's: drawn over an older picture they leave no seam.
+
+`screenshot` with `"format":"jpeg"` works too (`quality` 1-100, default 80).
+
+## Link compression
+
+By default the daemon asks the server for nothing: bitmap updates at 32 bits, RDP 6.0 planar
+compression. A change of the whole screen is then 1.5-3 MB from the server - nothing in a local
+network, a second or more over a slower link. `connect` takes what Microsoft's own client uses:
+
+| Field | What the server may do |
+|-------|------------------------|
+| `graphics_pipeline` | send frames through the graphics pipeline (MS-RDPEGFX: RemoteFX Progressive, ClearCodec, planar) instead of bitmap updates |
+| `bulk_compression` | compress everything it sends (RDP 6.1 bulk compression) |
+| `lossy` | subsample colours in bitmap updates |
+| `remotefx` | use the RemoteFX codec for bitmap updates, where the server has it enabled |
+
+Measured against Windows 11 (a desktop with a photo, a window minimised and restored; 1280×800
+and 1920×1080 alike): 2.3 MB per change without any of it, 1.0 MB with `lossy`, 0.6 MB with
+`lossy` and `bulk_compression`, 75 KB with `graphics_pipeline`. A server that knows none of it
+ignores what it is offered. H.264 is not announced, so the pipeline needs no decoder library.
+
+`session_info` reports the connection's counters and options in `link` (`rx_bytes`, `rx_pdus`,
+`updates`, `generation`, and the four options), and `features` names what the build can do:
+`"frames"`, `"link_compression"`.
+
 ## IPC token
 
 The daemon listens on a local socket (TCP on 127.0.0.1 on Windows), and its requests carry no

@@ -307,6 +307,16 @@ async fn handle_client(
             continue;
         }
 
+        // A frame is a response line and the pictures it announces, as they are.
+        if let Request::Frame(params) = request {
+            let (response, bytes) = handlers::frame::handle(&rdp_session, params).await;
+            let json = serde_json::to_string(&response)? + "\n";
+            writer.write_all(json.as_bytes()).await?;
+            writer.write_all(&bytes).await?;
+            writer.flush().await?;
+            continue;
+        }
+
         let is_shutdown = matches!(request, Request::Shutdown);
 
         let response = process_request(
@@ -351,15 +361,27 @@ async fn process_request(
 
         Request::SessionInfo => {
             let session = rdp_session.lock().await;
-            let (state, host, width, height) = if let Some(ref rdp) = *session {
+            let (state, host, width, height, link) = if let Some(ref rdp) = *session {
+                let options = rdp.link_options();
+                let counters = rdp.counters();
                 (
                     ConnectionState::Connected,
                     Some(rdp.host().to_string()),
                     Some(rdp.width()),
                     Some(rdp.height()),
+                    Some(agent_rdp_protocol::LinkStats {
+                        rx_bytes: counters.rx_bytes(),
+                        rx_pdus: counters.rx_pdus(),
+                        updates: counters.updates(),
+                        generation: rdp.generation(),
+                        bulk_compression: options.bulk_compression,
+                        lossy: options.lossy,
+                        remotefx: options.remotefx,
+                        graphics_pipeline: options.graphics_pipeline,
+                    }),
                 )
             } else {
-                (ConnectionState::Disconnected, None, None, None)
+                (ConnectionState::Disconnected, None, None, None, None)
             };
 
             Response::success(ResponseData::SessionInfo(SessionInfo {
@@ -371,11 +393,15 @@ async fn process_request(
                 pid: std::process::id(),
                 uptime_secs: start_time.elapsed().as_secs(),
                 features: Some(agent_rdp_protocol::FEATURES.iter().map(|f| f.to_string()).collect()),
+                link,
             }))
         }
 
         // Handled in handle_client, which hands the connection to the audio stream.
         Request::AudioAttach => Response::error(ErrorCode::InvalidRequest, "audio_attach is not available here".to_string()),
+
+        // Handled in handle_client, which sends the pictures after the response line.
+        Request::Frame(_) => Response::error(ErrorCode::InvalidRequest, "frame is not available here".to_string()),
 
         Request::Shutdown => {
             // Will trigger shutdown after response is sent
