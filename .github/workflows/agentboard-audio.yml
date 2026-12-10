@@ -46,24 +46,39 @@ jobs:
           name: ${{ matrix.asset }}
           path: ${{ matrix.asset }}
 
-  build:
+  build-windows:
+    runs-on: windows-latest
+    env:
+      TARGET: x86_64-pc-windows-msvc
+      ASSET: agent-rdp-win32-x64.exe.gz
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - name: Build
+        shell: bash
+        env:
+          RUSTFLAGS: "-C target-feature=+crt-static"
+        run: |
+          cargo build --release -p agent-rdp --target "$TARGET"
+          gzip -9 -c "target/$TARGET/release/agent-rdp.exe" > "$ASSET"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ASSET }}
+          path: ${{ env.ASSET }}
+
+  # The macOS runners can stay queued for hours. Nothing waits for them: the release goes out with
+  # Windows and Linux, and the macOS builds are added to it when they are done.
+  build-macos:
     strategy:
       matrix:
         include:
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            asset: agent-rdp-win32-x64.exe.gz
-            exe: agent-rdp.exe
-            rustflags: "-C target-feature=+crt-static"
-          - os: macos-latest
-            target: aarch64-apple-darwin
+          - target: aarch64-apple-darwin
             asset: agent-rdp-darwin-arm64.gz
-            exe: agent-rdp
-          - os: macos-latest
-            target: x86_64-apple-darwin
+          - target: x86_64-apple-darwin
             asset: agent-rdp-darwin-x64.gz
-            exe: agent-rdp
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -71,18 +86,16 @@ jobs:
           targets: ${{ matrix.target }}
       - name: Build
         shell: bash
-        env:
-          RUSTFLAGS: ${{ matrix.rustflags }}
         run: |
           cargo build --release -p agent-rdp --target ${{ matrix.target }}
-          gzip -9 -c target/${{ matrix.target }}/release/${{ matrix.exe }} > ${{ matrix.asset }}
+          gzip -9 -c target/${{ matrix.target }}/release/agent-rdp > ${{ matrix.asset }}
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.asset }}
           path: ${{ matrix.asset }}
 
   release:
-    needs: [build-linux, build]
+    needs: [build-linux, build-windows]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
@@ -95,4 +108,22 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: assets/*
-          body: Builds of the audio branch for AgentBoard (sound out, microphone in over IPC).
+          body: Builds of the audio branch for AgentBoard (sound out, microphone in over IPC; frames of what changed and link compression from audio-v0.3 on).
+
+  # Adds the macOS builds to the release and writes the checksums anew, over every build of the run.
+  release-macos:
+    needs: [release, build-macos]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Checksums
+        run: cd assets && sha256sum *.gz > SHA256SUMS
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            assets/agent-rdp-darwin-*.gz
+            assets/SHA256SUMS
