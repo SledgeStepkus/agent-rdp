@@ -75,7 +75,12 @@ pub struct RdpConfig {
     pub audio: Option<SharedAudioHub>,
     /// How the server may compress what it sends.
     pub link: LinkOptions,
+    /// The keyboard layout announced to the server (Windows input locale id).
+    pub keyboard_layout: u32,
 }
+
+/// The keyboard layout announced when the client names none: US English.
+pub const DEFAULT_KEYBOARD_LAYOUT: u32 = 0x409;
 
 /// How the server may compress the picture on its way here. All off is the plain connection:
 /// bitmap updates in RDP 6.0 planar compression at 32 bits, nothing else.
@@ -175,6 +180,8 @@ pub struct RdpSession {
     audio: bool,
     /// What the connection asked of the server's compression.
     link: LinkOptions,
+    /// The keyboard layout the connection announced.
+    keyboard_layout: u32,
     /// Counters of the connection.
     counters: Arc<LinkCounters>,
     /// Tells waiting `frame` requests that the picture changed.
@@ -209,7 +216,7 @@ impl RdpSession {
             keyboard_type: KeyboardType::IBM_ENHANCED,
             keyboard_subtype: 0,
             keyboard_functional_keys_count: 12,
-            keyboard_layout: 0x409, // US English
+            keyboard_layout: config.keyboard_layout,
             connection_type: ironrdp_pdu::gcc::ConnectionType::Lan,
             ime_file_name: String::new(),
             dig_product_id: String::new(),
@@ -479,6 +486,7 @@ impl RdpSession {
             command_tx,
             audio: audio_enabled,
             link: config.link,
+            keyboard_layout: config.keyboard_layout,
             counters,
             changed_rx,
             _task_handle: task_handle,
@@ -565,6 +573,11 @@ impl RdpSession {
     /// What the connection asked of the server's compression.
     pub fn link_options(&self) -> LinkOptions {
         self.link
+    }
+
+    /// The keyboard layout the connection announced.
+    pub fn keyboard_layout(&self) -> u32 {
+        self.keyboard_layout
     }
 
     /// Counters of the connection: bytes and PDUs received, graphics updates applied.

@@ -82,4 +82,10 @@ remotefx: boolean,
  * Progressive, ClearCodec and planar instead of bitmap updates - far fewer bytes for a
  * screen that changes as a whole.
  */
-graphics_pipeline: boolean, };
+graphics_pipeline: boolean, 
+/**
+ * The keyboard layout announced to the server (a Windows input locale id, e.g. 0x407 for
+ * German, 0x409 for US English - the default). Keys travel as scancodes, so the session's
+ * layout decides which character a key makes: the layout of the keyboard the keys come from.
+ */
+keyboard_layout?: number, };

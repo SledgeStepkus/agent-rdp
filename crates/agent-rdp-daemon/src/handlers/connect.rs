@@ -112,6 +112,9 @@ pub async fn handle(
             remotefx: params.remotefx,
             graphics_pipeline: params.graphics_pipeline,
         },
+        keyboard_layout: params
+            .keyboard_layout
+            .unwrap_or(crate::rdp_session::DEFAULT_KEYBOARD_LAYOUT),
     };
 
     // Attempt connection

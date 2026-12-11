@@ -43,4 +43,8 @@ features?: Array<string>,
 /**
  * Counters of the RDP connection (if connected).
  */
-link?: LinkStats, };
+link?: LinkStats, 
+/**
+ * The keyboard layout the connection announced (if connected).
+ */
+keyboard_layout?: number, };

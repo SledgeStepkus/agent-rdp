@@ -202,6 +202,11 @@ pub struct SessionInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub link: Option<LinkStats>,
+
+    /// The keyboard layout the connection announced (if connected).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub keyboard_layout: Option<u32>,
 }
 
 /// One changed rectangle of a `Frame` response.
@@ -244,8 +249,9 @@ pub struct LinkStats {
 
 /// The features this build announces in `SessionInfo`: "button_position" - `button_down` and
 /// `button_up` take a position; "frames" - the `frame` request and a `screenshot` as JPEG;
-/// "link_compression" - `connect` takes `bulk_compression`, `lossy`, `remotefx` and `graphics_pipeline`.
-pub const FEATURES: &[&str] = &["button_position", "frames", "link_compression"];
+/// "link_compression" - `connect` takes `bulk_compression`, `lossy`, `remotefx` and `graphics_pipeline`;
+/// "keyboard_layout" - `connect` takes `keyboard_layout`, `session_info` tells it.
+pub const FEATURES: &[&str] = &["button_position", "frames", "link_compression", "keyboard_layout"];
 
 /// Connection state.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, TS)]

@@ -361,7 +361,7 @@ async fn process_request(
 
         Request::SessionInfo => {
             let session = rdp_session.lock().await;
-            let (state, host, width, height, link) = if let Some(ref rdp) = *session {
+            let (state, host, width, height, link, keyboard_layout) = if let Some(ref rdp) = *session {
                 let options = rdp.link_options();
                 let counters = rdp.counters();
                 (
@@ -379,9 +379,10 @@ async fn process_request(
                         remotefx: options.remotefx,
                         graphics_pipeline: options.graphics_pipeline,
                     }),
+                    Some(rdp.keyboard_layout()),
                 )
             } else {
-                (ConnectionState::Disconnected, None, None, None, None)
+                (ConnectionState::Disconnected, None, None, None, None, None)
             };
 
             Response::success(ResponseData::SessionInfo(SessionInfo {
@@ -394,6 +395,7 @@ async fn process_request(
                 uptime_secs: start_time.elapsed().as_secs(),
                 features: Some(agent_rdp_protocol::FEATURES.iter().map(|f| f.to_string()).collect()),
                 link,
+                keyboard_layout,
             }))
         }
 

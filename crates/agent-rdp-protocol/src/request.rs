@@ -144,6 +144,13 @@ pub struct ConnectRequest {
     /// screen that changes as a whole.
     #[serde(default)]
     pub graphics_pipeline: bool,
+
+    /// The keyboard layout announced to the server (a Windows input locale id, e.g. 0x407 for
+    /// German, 0x409 for US English - the default). Keys travel as scancodes, so the session's
+    /// layout decides which character a key makes: the layout of the keyboard the keys come from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub keyboard_layout: Option<u32>,
 }
 
 fn default_stream_fps() -> u32 {
@@ -175,6 +182,7 @@ impl Default for ConnectRequest {
             lossy: false,
             remotefx: false,
             graphics_pipeline: false,
+            keyboard_layout: None,
         }
     }
 }
@@ -435,6 +443,21 @@ mod tests {
                 assert_eq!(c.host, "192.168.1.100");
                 assert_eq!(c.port, 3389);
             }
+            _ => panic!("unexpected request type"),
+        }
+    }
+
+    #[test]
+    fn test_connect_keyboard_layout() {
+        // An older client leaves the field out: no layout named, the daemon's default applies.
+        let json = r#"{"type":"connect","host":"h","port":3389,"username":"u","password":"p","width":1280,"height":800}"#;
+        match serde_json::from_str::<Request>(json).unwrap() {
+            Request::Connect(c) => assert_eq!(c.keyboard_layout, None),
+            _ => panic!("unexpected request type"),
+        }
+        let json = r#"{"type":"connect","host":"h","port":3389,"username":"u","password":"p","width":1280,"height":800,"keyboard_layout":1031}"#;
+        match serde_json::from_str::<Request>(json).unwrap() {
+            Request::Connect(c) => assert_eq!(c.keyboard_layout, Some(0x407)),
             _ => panic!("unexpected request type"),
         }
     }
