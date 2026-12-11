@@ -250,8 +250,9 @@ pub struct LinkStats {
 /// The features this build announces in `SessionInfo`: "button_position" - `button_down` and
 /// `button_up` take a position; "frames" - the `frame` request and a `screenshot` as JPEG;
 /// "link_compression" - `connect` takes `bulk_compression`, `lossy`, `remotefx` and `graphics_pipeline`;
-/// "keyboard_layout" - `connect` takes `keyboard_layout`, `session_info` tells it.
-pub const FEATURES: &[&str] = &["button_position", "frames", "link_compression", "keyboard_layout"];
+/// "keyboard_layout" - `connect` takes `keyboard_layout`, `session_info` tells it;
+/// "type_delay" - `type` takes `delay_ms` and types characters outside the BMP (two UTF-16 units).
+pub const FEATURES: &[&str] = &["button_position", "frames", "link_compression", "keyboard_layout", "type_delay"];
 
 /// Connection state.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, TS)]

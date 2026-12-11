@@ -17,17 +17,20 @@ pub async fn handle(
     action: KeyboardRequest,
 ) -> Response {
     // For typing text, send one character at a time with delays for reliability
-    if let KeyboardRequest::Type { ref text } = action {
+    if let KeyboardRequest::Type { ref text, delay_ms } = action {
         debug!("Typing {} characters: {:?}", text.len(), text);
 
         const CHAR_DELAY_MS: u64 = 100;
+        let delay = delay_ms.unwrap_or(CHAR_DELAY_MS);
 
         for ch in text.chars() {
-            let code = ch as u16;
-            let events = vec![
-                FastPathInputEvent::UnicodeKeyboardEvent(KeyboardFlags::empty(), code),
-                FastPathInputEvent::UnicodeKeyboardEvent(KeyboardFlags::RELEASE, code),
-            ];
+            // A character outside the BMP (an emoji) is two UTF-16 units, each pressed and released.
+            let mut units = [0u16; 2];
+            let mut events = Vec::with_capacity(4);
+            for &code in ch.encode_utf16(&mut units).iter() {
+                events.push(FastPathInputEvent::UnicodeKeyboardEvent(KeyboardFlags::empty(), code));
+                events.push(FastPathInputEvent::UnicodeKeyboardEvent(KeyboardFlags::RELEASE, code));
+            }
 
             {
                 let session = rdp_session.lock().await;
@@ -44,7 +47,9 @@ pub async fn handle(
                     return Response::error(ErrorCode::InternalError, e.to_string());
                 }
             }
-            sleep(Duration::from_millis(CHAR_DELAY_MS)).await;
+            if delay > 0 {
+                sleep(Duration::from_millis(delay)).await;
+            }
         }
         return Response::ok();
     }

@@ -22,7 +22,7 @@ pub async fn run(
     let mut client = manager.ensure_daemon().await?;
 
     let keyboard_request = match args.action {
-        KeyboardAction::Type { text } => KeyboardRequest::Type { text },
+        KeyboardAction::Type { text } => KeyboardRequest::Type { text, delay_ms: None },
         KeyboardAction::Press { keys } => KeyboardRequest::Press { keys },
     };
 

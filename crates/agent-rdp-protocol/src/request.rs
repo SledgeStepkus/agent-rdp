@@ -319,7 +319,14 @@ pub enum MouseButton {
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum KeyboardRequest {
     /// Type a text string (Unicode).
-    Type { text: String },
+    Type {
+        text: String,
+        /// The pause after each character in milliseconds (default 100). A client that types
+        /// what a person types, key by key, asks for 0: the characters come at the person's pace.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        delay_ms: Option<u64>,
+    },
 
     /// Press a key combination (e.g., "ctrl+c", "alt+tab", or single key like "enter").
     Press { keys: String },
@@ -443,6 +450,23 @@ mod tests {
                 assert_eq!(c.host, "192.168.1.100");
                 assert_eq!(c.port, 3389);
             }
+            _ => panic!("unexpected request type"),
+        }
+    }
+
+    #[test]
+    fn test_type_delay() {
+        let json = r#"{"type":"keyboard","action":"type","text":"ü"}"#;
+        match serde_json::from_str::<Request>(json).unwrap() {
+            Request::Keyboard(KeyboardRequest::Type { text, delay_ms }) => {
+                assert_eq!(text, "ü");
+                assert_eq!(delay_ms, None);
+            }
+            _ => panic!("unexpected request type"),
+        }
+        let json = r#"{"type":"keyboard","action":"type","text":"@","delay_ms":0}"#;
+        match serde_json::from_str::<Request>(json).unwrap() {
+            Request::Keyboard(KeyboardRequest::Type { delay_ms, .. }) => assert_eq!(delay_ms, Some(0)),
             _ => panic!("unexpected request type"),
         }
     }

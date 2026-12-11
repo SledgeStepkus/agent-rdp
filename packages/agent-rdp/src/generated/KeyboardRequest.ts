@@ -3,4 +3,9 @@
 /**
  * Keyboard operation request.
  */
-export type KeyboardRequest = { "action": "type", text: string, } | { "action": "press", keys: string, } | { "action": "key_down", key: string, } | { "action": "key_up", key: string, };
+export type KeyboardRequest = { "action": "type", text: string, 
+/**
+ * The pause after each character in milliseconds (default 100). A client that types
+ * what a person types, key by key, asks for 0: the characters come at the person's pace.
+ */
+delay_ms?: bigint, } | { "action": "press", keys: string, } | { "action": "key_down", key: string, } | { "action": "key_up", key: string, };
