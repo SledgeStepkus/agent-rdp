@@ -23,7 +23,7 @@ pub async fn run(
 
     let clipboard_request = match &args.action {
         ClipboardAction::Get => ClipboardRequest::Get,
-        ClipboardAction::Set { text } => ClipboardRequest::Set { text: text.clone() },
+        ClipboardAction::Set { text } => ClipboardRequest::Set { text: text.clone(), dib: None, png: None },
     };
 
     let request = Request::Clipboard(clipboard_request);

@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use ironrdp_cliprdr::backend::{CliprdrBackend, ClipboardMessage, ClipboardMessageProxy};
 use ironrdp_cliprdr::pdu::{
-    ClipboardGeneralCapabilityFlags, FileContentsRequest, FileContentsResponse,
+    ClipboardFormatName, ClipboardGeneralCapabilityFlags, FileContentsRequest, FileContentsResponse,
     FormatDataRequest, FormatDataResponse, LockDataId, OwnedFormatDataResponse,
 };
 use ironrdp_cliprdr::{Cliprdr, Client};
@@ -23,6 +23,65 @@ pub use ironrdp_cliprdr::CliprdrClient;
 /// Standard clipboard format ID for Unicode text (CF_UNICODETEXT = 13).
 pub fn cf_unicodetext() -> ClipboardFormatId {
     ClipboardFormatId::new(13)
+}
+
+/// Standard clipboard format ID for a device-independent bitmap (CF_DIB = 8). Windows makes
+/// CF_BITMAP and CF_DIBV5 out of it for the programs that ask for those.
+pub fn cf_dib() -> ClipboardFormatId {
+    ClipboardFormatId::new(8)
+}
+
+/// The ID this client gives the registered format "PNG" in its format list - registered formats
+/// live in 0xC000-0xFFFF, the server maps the name to the ID it has for "PNG" itself.
+pub fn cf_png() -> ClipboardFormatId {
+    ClipboardFormatId::new(0xC0A0)
+}
+
+/// What this client offers on its side of the clipboard: a text, a picture, or both - the
+/// program on the target that pastes takes the format it understands.
+#[derive(Debug, Default, Clone)]
+pub struct LocalClipboard {
+    pub text: Option<String>,
+    /// CF_DIB: BITMAPINFOHEADER followed by the pixels.
+    pub dib: Option<Vec<u8>>,
+    /// The same picture as PNG file bytes.
+    pub png: Option<Vec<u8>>,
+}
+
+impl LocalClipboard {
+    /// The format list announced to the server for this content.
+    pub fn formats(&self) -> Vec<ClipboardFormat> {
+        let mut formats = Vec::new();
+        if self.text.is_some() {
+            formats.push(ClipboardFormat::new(cf_unicodetext()));
+        }
+        if self.dib.is_some() {
+            formats.push(ClipboardFormat::new(cf_dib()));
+        }
+        if self.png.is_some() {
+            formats.push(ClipboardFormat::new(cf_png()).with_name(ClipboardFormatName::new("PNG")));
+        }
+        formats
+    }
+
+    /// The bytes of one format the server asks for; None when this content has no such format.
+    pub fn data(&self, format: ClipboardFormatId) -> Option<Vec<u8>> {
+        if format == cf_unicodetext() {
+            // UTF-16LE with a null terminator.
+            self.text.as_ref().map(|text| {
+                text.encode_utf16()
+                    .chain(std::iter::once(0))
+                    .flat_map(|c| c.to_le_bytes())
+                    .collect()
+            })
+        } else if format == cf_dib() {
+            self.dib.clone()
+        } else if format == cf_png() {
+            self.png.clone()
+        } else {
+            None
+        }
+    }
 }
 
 /// Messages from backend to frame processor.
@@ -70,8 +129,8 @@ impl ClipboardMessageProxy for ChannelProxy {
 /// Shared state for clipboard data.
 #[derive(Debug)]
 pub struct ClipboardState {
-    /// Text we want to send to remote (set by clipboard set command).
-    pub local_text: Option<String>,
+    /// What we offer the remote side (set by the clipboard set command).
+    pub local: LocalClipboard,
     /// Text received from remote.
     pub remote_text: Option<String>,
     /// Formats available on remote clipboard.
@@ -85,7 +144,7 @@ pub struct ClipboardState {
 impl Default for ClipboardState {
     fn default() -> Self {
         Self {
-            local_text: None,
+            local: LocalClipboard::default(),
             remote_text: None,
             remote_formats: Vec::new(),
             pending_get: None,
@@ -125,14 +184,9 @@ impl CliprdrBackend for AgentClipboardBackend {
     fn on_request_format_list(&mut self) {
         debug!("Backend: on_request_format_list");
         // During initialization, send our available formats (if any).
-        let state = self.state.lock();
-        if state.local_text.is_some() {
-            let formats = vec![ClipboardFormat::new(cf_unicodetext())];
-            self.proxy.send_clipboard_message(ClipboardMessage::SendInitiateCopy(formats));
-        } else {
-            // Send empty format list to complete initialization.
-            self.proxy.send_clipboard_message(ClipboardMessage::SendInitiateCopy(vec![]));
-        }
+        // An empty format list completes the initialization when there is nothing to offer.
+        let formats = self.state.lock().local.formats();
+        self.proxy.send_clipboard_message(ClipboardMessage::SendInitiateCopy(formats));
     }
 
     fn on_process_negotiated_capabilities(&mut self, _capabilities: ClipboardGeneralCapabilityFlags) {
@@ -154,19 +208,10 @@ impl CliprdrBackend for AgentClipboardBackend {
 
     fn on_format_data_request(&mut self, request: FormatDataRequest) {
         debug!("Backend: format data request for {:?}", request.format);
-        let state = self.state.lock();
-
-        let response = if request.format == cf_unicodetext() {
-            if let Some(ref text) = state.local_text {
-                // Convert to UTF-16LE with null terminator.
-                let utf16: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
-                let bytes: Vec<u8> = utf16.iter().flat_map(|&c| c.to_le_bytes()).collect();
-                OwnedFormatDataResponse::new_data(bytes)
-            } else {
-                OwnedFormatDataResponse::new_error()
-            }
-        } else {
-            OwnedFormatDataResponse::new_error()
+        let data = self.state.lock().local.data(request.format);
+        let response = match data {
+            Some(bytes) => OwnedFormatDataResponse::new_data(bytes),
+            None => OwnedFormatDataResponse::new_error(),
         };
 
         self.proxy.send_clipboard_message(ClipboardMessage::SendFormatData(response));

@@ -251,8 +251,9 @@ pub struct LinkStats {
 /// `button_up` take a position; "frames" - the `frame` request and a `screenshot` as JPEG;
 /// "link_compression" - `connect` takes `bulk_compression`, `lossy`, `remotefx` and `graphics_pipeline`;
 /// "keyboard_layout" - `connect` takes `keyboard_layout`, `session_info` tells it;
-/// "type_delay" - `type` takes `delay_ms` and types characters outside the BMP (two UTF-16 units).
-pub const FEATURES: &[&str] = &["button_position", "frames", "link_compression", "keyboard_layout", "type_delay"];
+/// "type_delay" - `type` takes `delay_ms` and types characters outside the BMP (two UTF-16 units);
+/// "clipboard_image" - clipboard `set` takes `dib` and `png`, a picture the target can paste.
+pub const FEATURES: &[&str] = &["button_position", "frames", "link_compression", "keyboard_layout", "type_delay", "clipboard_image"];
 
 /// Connection state.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, TS)]

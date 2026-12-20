@@ -510,7 +510,8 @@ async fn handle_client_message<S>(
             debug!("Received clipboard_set from client: {} chars", payload.text.len());
             let session = rdp_session.lock().await;
             if let Some(ref rdp) = *session {
-                if let Err(e) = rdp.clipboard_set(payload.text).await {
+                let content = crate::rdp_session::clipboard::LocalClipboard { text: Some(payload.text), ..Default::default() };
+                if let Err(e) = rdp.clipboard_set(content).await {
                     debug!("Failed to set clipboard: {}", e);
                 }
             }

@@ -382,8 +382,19 @@ pub enum ClipboardRequest {
     /// Get clipboard text content.
     Get,
 
-    /// Set clipboard text content.
-    Set { text: String },
+    /// Set clipboard text content. A build that announces "clipboard_image" also takes a picture,
+    /// beside the text or alone (an empty text then offers no text): `dib` is a device-independent
+    /// bitmap (CF_DIB - BITMAPINFOHEADER and the pixels), `png` the same picture as PNG for the
+    /// registered format "PNG"; both base64.
+    Set {
+        text: String,
+        #[serde(default)]
+        #[ts(optional)]
+        dib: Option<String>,
+        #[serde(default)]
+        #[ts(optional)]
+        png: Option<String>,
+    },
 }
 
 /// Drive mapping operation request.

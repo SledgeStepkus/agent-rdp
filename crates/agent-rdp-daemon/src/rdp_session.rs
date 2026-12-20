@@ -134,9 +134,9 @@ impl ironrdp_dvc::DvcChannelListener for AudioInputListener {
 /// Commands sent to the background frame processor.
 enum SessionCommand {
     SendInput(Vec<FastPathInputEvent>),
-    /// Set clipboard text and announce to remote.
+    /// Set what the clipboard offers (text, picture) and announce it to remote.
     ClipboardSet {
-        text: String,
+        content: clipboard::LocalClipboard,
         response_tx: tokio::sync::oneshot::Sender<Result<(), String>>,
     },
     /// Get clipboard text from remote.
@@ -673,11 +673,11 @@ impl RdpSession {
         Ok(())
     }
 
-    /// Set clipboard text (will be available when remote pastes).
-    pub async fn clipboard_set(&self, text: String) -> Result<(), RdpError> {
+    /// Set the clipboard content (will be available when remote pastes).
+    pub async fn clipboard_set(&self, content: clipboard::LocalClipboard) -> Result<(), RdpError> {
         let (response_tx, response_rx) = tokio::sync::oneshot::channel();
         self.command_tx
-            .send(SessionCommand::ClipboardSet { text, response_tx })
+            .send(SessionCommand::ClipboardSet { content, response_tx })
             .await
             .map_err(|_| RdpError::SessionClosed)?;
 
@@ -779,17 +779,22 @@ async fn run_frame_processor(
                             }
                         }
                     }
-                    Some(SessionCommand::ClipboardSet { text, response_tx }) => {
-                        debug!("Clipboard set: {} chars", text.len());
-                        // Store text in clipboard state
+                    Some(SessionCommand::ClipboardSet { content, response_tx }) => {
+                        debug!(
+                            "Clipboard set: text {:?} chars, dib {:?} bytes, png {:?} bytes",
+                            content.text.as_ref().map(|t| t.len()),
+                            content.dib.as_ref().map(|d| d.len()),
+                            content.png.as_ref().map(|p| p.len())
+                        );
+                        let formats = content.formats();
+                        // Store the content in clipboard state
                         {
                             let state = shared.read();
                             let mut clipboard = state.clipboard.lock();
-                            clipboard.local_text = Some(text);
+                            clipboard.local = content;
                         }
                         // Trigger initiate_copy to announce we have data
                         if let Some(cliprdr) = active_stage.get_svc_processor_mut::<clipboard::CliprdrClient>() {
-                            let formats = vec![clipboard::ClipboardFormat::new(clipboard::cf_unicodetext())];
                             match cliprdr.initiate_copy(&formats) {
                                 Ok(messages) => {
                                     if let Ok(pdu_bytes) = active_stage.process_svc_processor_messages(messages) {
