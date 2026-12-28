@@ -395,6 +395,18 @@ pub enum ClipboardRequest {
         #[ts(optional)]
         png: Option<String>,
     },
+
+    /// Wait until a program in the session copies something, and get its text ("clipboard_watch").
+    /// `since` is the `seq` of the last answer: the request answers as soon as the session's
+    /// clipboard has another one, or with the same `seq` after `wait_ms`. Without `since` it
+    /// answers at once with the current `seq` and no text - the point to watch from.
+    Watch {
+        #[serde(default)]
+        #[ts(optional, type = "number")]
+        since: Option<u64>,
+        #[serde(default)]
+        wait_ms: u32,
+    },
 }
 
 /// Drive mapping operation request.

@@ -3,4 +3,4 @@
 /**
  * Clipboard operation request.
  */
-export type ClipboardRequest = { "action": "get" } | { "action": "set", text: string, dib?: string, png?: string, };
+export type ClipboardRequest = { "action": "get" } | { "action": "set", text: string, dib?: string, png?: string, } | { "action": "watch", since?: number, wait_ms: number, };

@@ -3,6 +3,7 @@
 //! This module provides a custom clipboard backend that stores clipboard data
 //! and communicates with the frame processor via channels.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use ironrdp_cliprdr::backend::{CliprdrBackend, ClipboardMessage, ClipboardMessageProxy};
@@ -13,7 +14,7 @@ use ironrdp_cliprdr::pdu::{
 use ironrdp_cliprdr::{Cliprdr, Client};
 use ironrdp_svc::impl_as_any;
 use parking_lot::Mutex;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tracing::{debug, info, warn};
 
 // Re-export types needed by rdp_session
@@ -126,6 +127,14 @@ impl ClipboardMessageProxy for ChannelProxy {
     }
 }
 
+/// The last number given to a content of the remote clipboard. It counts across connections: a
+/// client that watches never mistakes the clipboard of a new connection for the one it knows.
+static LAST_SEQ: AtomicU64 = AtomicU64::new(0);
+
+fn next_seq() -> u64 {
+    LAST_SEQ.fetch_add(1, Ordering::Relaxed) + 1
+}
+
 /// Shared state for clipboard data.
 #[derive(Debug)]
 pub struct ClipboardState {
@@ -139,6 +148,15 @@ pub struct ClipboardState {
     pub pending_get: Option<tokio::sync::oneshot::Sender<Result<Option<String>, String>>>,
     /// Notify when remote clipboard changes (for WebSocket integration).
     pub clipboard_changed_tx: Option<mpsc::UnboundedSender<()>>,
+    /// The number of the content the remote clipboard has now (the `watch` request).
+    pub seq: watch::Sender<u64>,
+}
+
+impl ClipboardState {
+    /// Does the remote clipboard hold a text?
+    pub fn remote_has_text(&self) -> bool {
+        self.remote_formats.iter().any(|f| f.id() == cf_unicodetext())
+    }
 }
 
 impl Default for ClipboardState {
@@ -149,6 +167,7 @@ impl Default for ClipboardState {
             remote_formats: Vec::new(),
             pending_get: None,
             clipboard_changed_tx: None,
+            seq: watch::Sender::new(next_seq()),
         }
     }
 }
@@ -199,6 +218,7 @@ impl CliprdrBackend for AgentClipboardBackend {
         state.remote_formats = available_formats.to_vec();
         // Clear old remote data since new data is available.
         state.remote_text = None;
+        state.seq.send_replace(next_seq());
 
         // Notify WebSocket clients that clipboard changed (if channel is set up).
         if let Some(ref tx) = state.clipboard_changed_tx {
@@ -281,4 +301,35 @@ pub fn create_cliprdr(
     let backend = Box::new(AgentClipboardBackend::new(state, proxy));
     let cliprdr = Cliprdr::<Client>::new(backend);
     (cliprdr, proxy_rx)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn backend() -> (Arc<Mutex<ClipboardState>>, AgentClipboardBackend) {
+        let state = Arc::new(Mutex::new(ClipboardState::default()));
+        let (tx, _rx) = mpsc::unbounded_channel();
+        (Arc::clone(&state), AgentClipboardBackend::new(state, ChannelProxy::new(tx)))
+    }
+
+    #[test]
+    fn every_remote_copy_gets_a_new_number() {
+        let (state, mut backend) = backend();
+        let start = *state.lock().seq.borrow();
+        let text = [ClipboardFormat::new(cf_unicodetext())];
+        backend.on_remote_copy(&text);
+        let first = *state.lock().seq.borrow();
+        backend.on_remote_copy(&text);
+        let second = *state.lock().seq.borrow();
+        assert!(start < first && first < second);
+        assert!(state.lock().remote_has_text());
+    }
+
+    #[test]
+    fn a_picture_alone_has_no_text() {
+        let (state, mut backend) = backend();
+        backend.on_remote_copy(&[ClipboardFormat::new(cf_dib())]);
+        assert!(!state.lock().remote_has_text());
+    }
 }

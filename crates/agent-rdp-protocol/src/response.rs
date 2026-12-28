@@ -93,6 +93,17 @@ pub enum ResponseData {
         text: String,
     },
 
+    /// The session's clipboard as a `watch` found it.
+    ClipboardChange {
+        /// Counts what programs in the session copied; the next `watch` takes it as `since`.
+        #[ts(type = "number")]
+        seq: u64,
+        /// The copied text; absent when nothing was copied, or something without a text.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        text: Option<String>,
+    },
+
     /// The changed parts of the picture (`Request::Frame`). `bytes` bytes of JPEG follow the
     /// response line: the rectangles' pictures in order.
     Frame {
@@ -252,8 +263,9 @@ pub struct LinkStats {
 /// "link_compression" - `connect` takes `bulk_compression`, `lossy`, `remotefx` and `graphics_pipeline`;
 /// "keyboard_layout" - `connect` takes `keyboard_layout`, `session_info` tells it;
 /// "type_delay" - `type` takes `delay_ms` and types characters outside the BMP (two UTF-16 units);
-/// "clipboard_image" - clipboard `set` takes `dib` and `png`, a picture the target can paste.
-pub const FEATURES: &[&str] = &["button_position", "frames", "link_compression", "keyboard_layout", "type_delay", "clipboard_image"];
+/// "clipboard_image" - clipboard `set` takes `dib` and `png`, a picture the target can paste;
+/// "clipboard_watch" - clipboard `watch` waits for a copy in the session and answers with its text.
+pub const FEATURES: &[&str] = &["button_position", "frames", "link_compression", "keyboard_layout", "type_delay", "clipboard_image", "clipboard_watch"];
 
 /// Connection state.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, TS)]

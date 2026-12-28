@@ -46,7 +46,15 @@ base64: string, } | { "type": "clipboard",
 /**
  * Text content.
  */
-text: string, } | { "type": "frame", 
+text: string, } | { "type": "clipboard_change", 
+/**
+ * Counts what programs in the session copied; the next `watch` takes it as `since`.
+ */
+seq: number, 
+/**
+ * The copied text; absent when nothing was copied, or something without a text.
+ */
+text?: string, } | { "type": "frame", 
 /**
  * The RDP connection the generation counts for.
  */

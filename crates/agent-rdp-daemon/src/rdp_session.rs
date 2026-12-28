@@ -3,6 +3,7 @@
 use std::future::Future;
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::Result;
 use parking_lot::RwLock;
@@ -689,16 +690,14 @@ impl RdpSession {
 
     /// Get clipboard text from remote.
     pub async fn clipboard_get(&self) -> Result<Option<String>, RdpError> {
-        let (response_tx, response_rx) = tokio::sync::oneshot::channel();
-        self.command_tx
-            .send(SessionCommand::ClipboardGet { response_tx })
-            .await
-            .map_err(|_| RdpError::SessionClosed)?;
+        self.clipboard_watcher().text().await
+    }
 
-        response_rx
-            .await
-            .map_err(|_| RdpError::SessionClosed)?
-            .map_err(|e| RdpError::ProtocolError(e))
+    /// A handle that waits for what programs in the session copy, without holding the session.
+    pub fn clipboard_watcher(&self) -> ClipboardWatcher {
+        let clipboard = Arc::clone(&self.shared.read().clipboard);
+        let seq_rx = clipboard.lock().seq.subscribe();
+        ClipboardWatcher { command_tx: self.command_tx.clone(), clipboard, seq_rx }
     }
 
     /// Disconnect from the RDP server.
@@ -714,6 +713,47 @@ impl RdpSession {
         let state = self.shared.read();
         let mut clipboard = state.clipboard.lock();
         clipboard.clipboard_changed_tx = Some(tx);
+    }
+}
+
+/// Waits for a copy in the session (the clipboard `watch` request).
+pub struct ClipboardWatcher {
+    command_tx: mpsc::Sender<SessionCommand>,
+    clipboard: Arc<parking_lot::Mutex<clipboard::ClipboardState>>,
+    seq_rx: tokio::sync::watch::Receiver<u64>,
+}
+
+impl ClipboardWatcher {
+    /// Waits until the remote clipboard's number is another one than `since`, at most `wait` -
+    /// and returns the number it has then.
+    pub async fn wait(&mut self, since: u64, wait: Duration) -> u64 {
+        let changed = self.seq_rx.wait_for(|seq| *seq != since);
+        let _ = tokio::time::timeout(wait, changed).await;
+        self.seq()
+    }
+
+    /// The number of the content the remote clipboard has now.
+    pub fn seq(&self) -> u64 {
+        *self.seq_rx.borrow()
+    }
+
+    /// Does the remote clipboard hold a text?
+    pub fn has_text(&self) -> bool {
+        self.clipboard.lock().remote_has_text()
+    }
+
+    /// The text of the remote clipboard; None when it holds none.
+    pub async fn text(&self) -> Result<Option<String>, RdpError> {
+        let (response_tx, response_rx) = tokio::sync::oneshot::channel();
+        self.command_tx
+            .send(SessionCommand::ClipboardGet { response_tx })
+            .await
+            .map_err(|_| RdpError::SessionClosed)?;
+
+        response_rx
+            .await
+            .map_err(|_| RdpError::SessionClosed)?
+            .map_err(RdpError::ProtocolError)
     }
 }
 

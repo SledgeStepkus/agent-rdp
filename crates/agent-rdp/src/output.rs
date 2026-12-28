@@ -58,6 +58,9 @@ impl Output {
             ResponseData::Clipboard { text } => {
                 println!("{}", text);
             }
+            ResponseData::ClipboardChange { seq, text } => {
+                println!("Clipboard {}: {}", seq, text.as_deref().unwrap_or("(no text)"));
+            }
             ResponseData::SessionInfo(info) => {
                 println!("Session: {}", info.name);
                 println!("State: {:?}", info.state);
