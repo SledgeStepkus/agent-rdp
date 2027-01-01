@@ -6,6 +6,7 @@ import type { ElementValue } from "./ElementValue.js";
 import type { FrameRect } from "./FrameRect.js";
 import type { LocateResult } from "./LocateResult.js";
 import type { MappedDrive } from "./MappedDrive.js";
+import type { PointerShape } from "./PointerShape.js";
 import type { RunResult } from "./RunResult.js";
 import type { SessionInfo } from "./SessionInfo.js";
 import type { SessionSummary } from "./SessionSummary.js";
@@ -54,7 +55,23 @@ seq: number,
 /**
  * The copied text; absent when nothing was copied, or something without a text.
  */
-text?: string, } | { "type": "frame", 
+text?: string, } | { "type": "pointer", 
+/**
+ * The number of this shape; the next request takes it as `since`.
+ */
+seq: number, 
+/**
+ * What it is; a `bitmap` has its picture in `png`.
+ */
+shape: PointerShape, 
+/**
+ * The pixel of the picture that points.
+ */
+hotspot_x: number, hotspot_y: number, 
+/**
+ * The picture with its transparency, base64; absent when the client has it already.
+ */
+png?: string, } | { "type": "frame", 
 /**
  * The RDP connection the generation counts for.
  */

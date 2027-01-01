@@ -434,6 +434,10 @@ async fn process_request(
             handlers::scroll::handle(rdp_session, params).await
         }
 
+        Request::Pointer(params) => {
+            handlers::pointer::handle(rdp_session, params).await
+        }
+
         Request::Clipboard(action) => {
             handlers::clipboard::handle(rdp_session, action).await
         }

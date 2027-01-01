@@ -7,10 +7,11 @@ import type { FrameRequest } from "./FrameRequest.js";
 import type { KeyboardRequest } from "./KeyboardRequest.js";
 import type { LocateRequest } from "./LocateRequest.js";
 import type { MouseRequest } from "./MouseRequest.js";
+import type { PointerRequest } from "./PointerRequest.js";
 import type { ScreenshotRequest } from "./ScreenshotRequest.js";
 import type { ScrollRequest } from "./ScrollRequest.js";
 
 /**
  * A request from the CLI to the daemon.
  */
-export type Request = { "type": "connect" } & ConnectRequest | { "type": "disconnect" } | { "type": "screenshot" } & ScreenshotRequest | { "type": "mouse" } & MouseRequest | { "type": "keyboard" } & KeyboardRequest | { "type": "scroll" } & ScrollRequest | { "type": "clipboard" } & ClipboardRequest | { "type": "drive" } & DriveRequest | { "type": "automate" } & AutomateRequest | { "type": "locate" } & LocateRequest | { "type": "session_info" } | { "type": "audio_attach" } | { "type": "frame" } & FrameRequest | { "type": "ping" } | { "type": "shutdown" };
+export type Request = { "type": "connect" } & ConnectRequest | { "type": "disconnect" } | { "type": "screenshot" } & ScreenshotRequest | { "type": "mouse" } & MouseRequest | { "type": "keyboard" } & KeyboardRequest | { "type": "scroll" } & ScrollRequest | { "type": "clipboard" } & ClipboardRequest | { "type": "drive" } & DriveRequest | { "type": "automate" } & AutomateRequest | { "type": "locate" } & LocateRequest | { "type": "session_info" } | { "type": "audio_attach" } | { "type": "frame" } & FrameRequest | { "type": "pointer" } & PointerRequest | { "type": "ping" } | { "type": "shutdown" };

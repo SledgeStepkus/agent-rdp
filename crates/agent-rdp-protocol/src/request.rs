@@ -51,6 +51,9 @@ pub enum Request {
     /// the JPEG bytes it announces.
     Frame(FrameRequest),
 
+    /// The shape of the session's mouse pointer (see `PointerRequest`).
+    Pointer(PointerRequest),
+
     /// Ping the daemon (for health checks).
     Ping,
 
@@ -238,6 +241,24 @@ pub struct FrameRequest {
     /// parts - a screenshot that is not encoded again while the screen stands still.
     #[serde(default)]
     pub full: bool,
+}
+
+/// The shape of the session's mouse pointer: a resize arrow at a window's edge, the text beam.
+///
+/// The pointer is not in the picture. A client that shows the picture puts the shape under its
+/// own mouse. The request answers as soon as the shape is another one than `since` names, or
+/// after `wait_ms` with the one it names - then without its picture.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../packages/agent-rdp/src/generated/")]
+pub struct PointerRequest {
+    /// The `seq` of the last answer (0: none yet - the current shape at once).
+    #[serde(default)]
+    #[ts(type = "number")]
+    pub since: u64,
+
+    /// Wait up to this long for another shape (0: answer at once; at most 30 s).
+    #[serde(default)]
+    pub wait_ms: u32,
 }
 
 /// Supported image formats.

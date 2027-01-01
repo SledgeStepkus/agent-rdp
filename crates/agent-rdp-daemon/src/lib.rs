@@ -11,6 +11,7 @@ pub mod handlers;
 pub mod ipc_auth;
 pub mod ipc_server;
 pub mod ocr;
+pub mod pointer;
 pub mod rdp_session;
 pub mod rdpdr;
 pub mod ws_input;

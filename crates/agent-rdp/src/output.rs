@@ -61,6 +61,9 @@ impl Output {
             ResponseData::ClipboardChange { seq, text } => {
                 println!("Clipboard {}: {}", seq, text.as_deref().unwrap_or("(no text)"));
             }
+            ResponseData::Pointer { seq, shape, hotspot_x, hotspot_y, .. } => {
+                println!("Pointer {}: {:?}, hotspot {},{}", seq, shape, hotspot_x, hotspot_y);
+            }
             ResponseData::SessionInfo(info) => {
                 println!("Session: {}", info.name);
                 println!("State: {:?}", info.state);

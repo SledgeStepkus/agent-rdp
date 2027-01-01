@@ -8,5 +8,6 @@ pub mod frame;
 pub mod keyboard;
 pub mod locate;
 pub mod mouse;
+pub mod pointer;
 pub mod screenshot;
 pub mod scroll;

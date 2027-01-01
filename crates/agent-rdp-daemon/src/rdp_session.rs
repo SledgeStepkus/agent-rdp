@@ -25,6 +25,7 @@ use ironrdp_rdpdr::Rdpdr;
 use crate::audio::{AudioCapture, AudioPlayback, SharedAudioHub};
 use crate::frames::{DirtyMap, FrameSource, LinkCounters};
 use crate::automation::{AutomationDvc, SharedDvcState};
+use crate::pointer::{self, Pointer};
 use crate::rdpdr::MultiDriveBackend;
 use ironrdp_rdpsnd::client::{NoopRdpsndBackend, Rdpsnd};
 use ironrdp_tokio::{FramedWrite, TokioFramed};
@@ -187,6 +188,8 @@ pub struct RdpSession {
     counters: Arc<LinkCounters>,
     /// Tells waiting `frame` requests that the picture changed.
     changed_rx: tokio::sync::watch::Receiver<u64>,
+    /// The shape of the mouse pointer.
+    pointer_rx: tokio::sync::watch::Receiver<Pointer>,
     /// Handle to the background task
     _task_handle: tokio::task::JoinHandle<()>,
 }
@@ -259,13 +262,14 @@ impl RdpSession {
             platform: MajorPlatformType::MACINTOSH,
             #[cfg(all(not(windows), not(target_os = "macos")))]
             platform: MajorPlatformType::UNIX,
-            pointer_software_rendering: true,
+            // The pointer's shape is handed out (the `pointer` request), never drawn into the picture.
+            pointer_software_rendering: false,
             // IronRDP's default also sets DISABLE_FULLWINDOWDRAG: Windows then drags only an
             // outline and the window jumps when the button is let go. A client that presses,
             // moves and releases (button_down/button_up with a position) wants the window to
             // follow the pointer, so the window's contents go with the drag.
             performance_flags: PerformanceFlags::DISABLE_MENUANIMATIONS | PerformanceFlags::ENABLE_FONT_SMOOTHING,
-            enable_server_pointer: false,
+            enable_server_pointer: true,
             request_data: None,
             autologon: true,
             enable_audio_playback: config.audio.is_some(),
@@ -460,6 +464,8 @@ impl RdpSession {
             dirty,
         }));
 
+        let (pointer_tx, pointer_rx) = pointer::channel();
+
         // Create command channel
         let (command_tx, command_rx) = mpsc::channel(32);
 
@@ -473,6 +479,7 @@ impl RdpSession {
                 shared_clone,
                 counters_clone,
                 changed_tx,
+                pointer_tx,
                 command_rx,
                 disconnect_notify,
                 clipboard_backend_rx,
@@ -490,6 +497,7 @@ impl RdpSession {
             keyboard_layout: config.keyboard_layout,
             counters,
             changed_rx,
+            pointer_rx,
             _task_handle: task_handle,
         })
     }
@@ -594,6 +602,11 @@ impl RdpSession {
     /// The picture and its changes for a `frame` request - usable without holding the session.
     pub fn frame_source(&self) -> FrameSource<impl crate::frames::Picture> {
         FrameSource::new(Arc::clone(&self.shared), self.changed_rx.clone())
+    }
+
+    /// The shape of the mouse pointer, for a `pointer` request - usable without holding the session.
+    pub fn pointer(&self) -> tokio::sync::watch::Receiver<Pointer> {
+        self.pointer_rx.clone()
     }
 
     /// Get the desktop width.
@@ -764,6 +777,7 @@ async fn run_frame_processor(
     shared: Arc<RwLock<SharedState>>,
     counters: Arc<LinkCounters>,
     changed_tx: tokio::sync::watch::Sender<u64>,
+    pointer_tx: tokio::sync::watch::Sender<Pointer>,
     mut command_rx: mpsc::Receiver<SessionCommand>,
     disconnect_notify: Option<DisconnectNotify>,
     mut clipboard_backend_rx: mpsc::UnboundedReceiver<clipboard::BackendMessage>,
@@ -794,7 +808,6 @@ async fn run_frame_processor(
                                     for output in outputs {
                                         match output {
                                             ActiveStageOutput::ResponseFrame(frame) => frames.push(frame),
-                                            // the pointer, drawn into the picture at its new place
                                             ActiveStageOutput::GraphicsUpdate(region) => regions.push(region),
                                             _ => {}
                                         }
@@ -934,7 +947,13 @@ async fn run_frame_processor(
                                     let mut frames = Vec::new();
                                     let mut regions = Vec::new();
                                     let mut terminate = false;
+                                    // a shape from the server's cache comes as "hidden", then the shape: the last one counts
+                                    let mut shape = None;
                                     for output in outputs {
+                                        if let Some(s) = pointer::Shape::of(&output) {
+                                            shape = Some(s);
+                                            continue;
+                                        }
                                         match output {
                                             ActiveStageOutput::ResponseFrame(frame) => {
                                                 frames.push(frame);
@@ -948,6 +967,9 @@ async fn run_frame_processor(
                                             }
                                             _ => {}
                                         }
+                                    }
+                                    if let Some(shape) = shape {
+                                        pointer::set(&pointer_tx, shape);
                                     }
                                     // The graphics pipeline may have given the picture another size.
                                     state.dirty.fit(state.image.width(), state.image.height());

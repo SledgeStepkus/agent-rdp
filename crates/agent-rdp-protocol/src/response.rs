@@ -104,6 +104,22 @@ pub enum ResponseData {
         text: Option<String>,
     },
 
+    /// The shape of the session's mouse pointer (`Request::Pointer`).
+    Pointer {
+        /// The number of this shape; the next request takes it as `since`.
+        #[ts(type = "number")]
+        seq: u64,
+        /// What it is; a `bitmap` has its picture in `png`.
+        shape: PointerShape,
+        /// The pixel of the picture that points.
+        hotspot_x: u16,
+        hotspot_y: u16,
+        /// The picture with its transparency, base64; absent when the client has it already.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        png: Option<String>,
+    },
+
     /// The changed parts of the picture (`Request::Frame`). `bytes` bytes of JPEG follow the
     /// response line: the rectangles' pictures in order.
     Frame {
@@ -264,8 +280,22 @@ pub struct LinkStats {
 /// "keyboard_layout" - `connect` takes `keyboard_layout`, `session_info` tells it;
 /// "type_delay" - `type` takes `delay_ms` and types characters outside the BMP (two UTF-16 units);
 /// "clipboard_image" - clipboard `set` takes `dib` and `png`, a picture the target can paste;
-/// "clipboard_watch" - clipboard `watch` waits for a copy in the session and answers with its text.
-pub const FEATURES: &[&str] = &["button_position", "frames", "link_compression", "keyboard_layout", "type_delay", "clipboard_image", "clipboard_watch"];
+/// "clipboard_watch" - clipboard `watch` waits for a copy in the session and answers with its text;
+/// "pointer" - `pointer` tells the shape of the mouse pointer and waits for the next one.
+pub const FEATURES: &[&str] = &["button_position", "frames", "link_compression", "keyboard_layout", "type_delay", "clipboard_image", "clipboard_watch", "pointer"];
+
+/// What the session's mouse pointer is.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, TS)]
+#[ts(export, export_to = "../../../packages/agent-rdp/src/generated/")]
+#[serde(rename_all = "lowercase")]
+pub enum PointerShape {
+    /// The client's own arrow.
+    Default,
+    /// No pointer at all.
+    Hidden,
+    /// A shape of its own.
+    Bitmap,
+}
 
 /// Connection state.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, TS)]
